@@ -472,6 +472,36 @@ class Replay:
         finally:
             self._writer_lock.release()
 
+    @contextmanager
+    def gpu_writer(self, *, max_pending=2):
+        """Yield a background writer that codes the gradients on the GPU and drain it before exit.
+
+        For AdamW(fused=True) with all parameters on one CUDA device, and a history of level="adaptive". Use
+        writer.record() in place of optimizer.step(). Nothing but the coded gradient is copied to the host, except at
+        periodic checkpoints. The steps are ordinary ones: any CPU restores them.
+        Every update is compared with the recorded recipe by checksums. A step that differs is stored as a full state.
+        The first step of a new optimizer, and a PyTorch version with another recipe, use the CPU path.
+        At most max_pending accepted steps can be lost on process exit. After an error the optimizer returns to the
+        last stored step.
+        """
+        from ._gpu import GpuWriter
+        if type(max_pending) is not int or max_pending < 1:
+            raise ValueError("max_pending must be a positive integer")
+        if not self._writer_lock.acquire(blocking=False):
+            raise RuntimeError("another writer or explore operation is already active on this history")
+        try:
+            self._before_update()
+            with self._store.transaction() as db:
+                parent = self._parent(db)
+            self.last_record_ms = self._cache = None
+            writer = GpuWriter(self, max_pending, parent)
+            try:
+                yield writer
+            finally:
+                writer._close()
+        finally:
+            self._writer_lock.release()
+
     def record(self, *, profile=False, metrics=None, after_step=None):
         """Run exactly one optimizer update, commit it, and return its step number.
 
@@ -485,7 +515,9 @@ class Replay:
         self._require_idle()
         self.last_record_ms = None
         metrics = prepare_metrics(metrics, after_step)
-        timer = _RecordTimer() if profile else None
+        return self._record(_RecordTimer() if profile else None, metrics, after_step)
+
+    def _record(self, timer, metrics, after_step):
         settings = self._before_update()
         number = check_number(self.step + 1)
         updated = False

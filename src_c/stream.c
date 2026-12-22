@@ -112,12 +112,12 @@ API int mls_decode(void *x, u64 n, u64 cols, int width, int rank, const u16 *U, 
     return 0;
 }
 
-/* The checksum of the GPU path: a sum over positions [i0, i1), so parts can be added. width 2: widened words. */
+/* The checksum over positions [i0, i1), so parts can be added. width 2: widened words. */
 API u64 mls_hash(const void *x, u64 i0, u64 i1, int width)
 {
     u64 s = 0;
-    if (width == 2) for (u64 i = i0; i < i1; i++) s += mix((u32)((const u16 *)x)[i] << 16, i);
-    else for (u64 i = i0; i < i1; i++) s += mix(((const u32 *)x)[i], i);
+    if (width == 2) for (u64 i = i0; i < i1; i++) s += (u64)((u32)((const u16 *)x)[i] << 16) * key(i);
+    else for (u64 i = i0; i < i1; i++) s += (u64)((const u32 *)x)[i] * key(i);
     return s;
 }
 

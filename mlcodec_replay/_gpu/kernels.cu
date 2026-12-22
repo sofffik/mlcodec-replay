@@ -1,0 +1,158 @@
+/* Recording one AdamW step on the GPU. Compiled at run time with contraction off, so results have the bits of src_c.
+ * Copyright (c) 2026 Sofia Budman. PolyForm Noncommercial 1.0.0 (LICENSE.md).
+ *
+ * All tensors go through one launch: block or thread c works on chunk c, owner[c] is its tensor. Element-wise passes read
+ * consecutive values with the threads of a warp. The bit writer is serial per chunk and reads 16 bytes at a time. */
+#define HD __device__ __forceinline__
+#define CLZ64(x) __clzll(x)
+#define CTZ32(x) (__ffs(x) - 1)
+#include "codec.h"
+#define SPAN 4                 /* chunks per block in sums() */
+
+typedef struct {
+    const float *w, *m, *v;
+    const u32 *g;              /* 0: no gradient, the tensor does not change */
+    const u16 *U, *V;
+    u64 n, cols, first;        /* first: number of the tensor's first chunk */
+    u32 rank, form, group, every;
+    float factor;
+    u32 pad;
+} Tensor;                      /* form 2: values are bfloat16, 3: bfloat16 times factor, 4: any */
+
+HD u32 bits(float x) { return __float_as_uint(x); }
+HD float real(u32 x) { return __uint_as_float(x); }
+HD float canon(float x) { return x == x ? x : real(0x7fc00000u); }
+
+/* The recipes adamw_fused (kind 0) and adamw_fused32 (kind 1) of src_c/replay.c. */
+HD void update(int kind, float &w, float &m, float &v, float g, const double *s) {
+    if (kind == 0) {
+        double p = w, d = g;
+        float bc = (float)s[6], ss = (float)s[7];
+        float p1 = (float)(p - s[0] * p), m1 = (float)fma(s[1], (double)m, s[2] * d);
+        float v1 = (float)fma(s[3], (double)v, (s[4] * d) * d);
+        float den = (float)((double)(sqrtf(v1) / bc) + s[5]);
+        w = canon(p1 - (ss * m1) / den); m = canon(m1); v = canon(v1);
+    } else {
+        float lw = (float)s[0], b1 = (float)s[1], c1 = (float)s[2], b2 = (float)s[3], c2 = (float)s[4], eps = (float)s[5];
+        float bc = (float)s[6], ss = (float)s[7];
+        float p1 = fmaf(-lw, w, w), m1 = fmaf(b1, m, c1 * g), v1 = fmaf(b2, v, c2 * (g * g));
+        float den = sqrtf(v1) / bc + eps;
+        w = canon(p1 - (ss * m1) / den); m = canon(m1); v = canon(v1);
+    }
+}
+
+/* The coded word of a gradient value. *bad: the tensor does not have the assumed form. */
+HD u32 word(const Tensor &t, u32 x, u32 *bad) {
+    if (t.form == 4) return x;
+    if (t.form == 2) { *bad |= x & 0xffffu; return x; }
+    u32 b = bits(real(x) / t.factor);
+    b = (b + 0x7fffu + (b >> 16 & 1u)) & 0xffff0000u;
+    *bad |= bits(real(b) * t.factor) ^ x;
+    return b;
+}
+HD u32 guess(const Tensor &t, u64 row, u64 col) {
+    float p = 0.0f;
+    for (u32 r = 0; r < t.rank; r++) p += real((u32)t.U[row * t.rank + r] << 16) * real((u32)t.V[r * t.cols + col] << 16);
+    return settle(bits(p));
+}
+HD u64 total(u64 x) {
+    for (int k = 16; k; k >>= 1) {
+        u32 lo = __shfl_xor_sync(0xffffffffu, (u32)x, k), hi = __shfl_xor_sync(0xffffffffu, (u32)(x >> 32), k);
+        x += (u64)hi << 32 | lo;
+    }
+    return x;
+}
+#define LAST_LANE ((threadIdx.x & 31) == 0)
+
+/* One pass before the update. out[tensor][8]: checksums of w, m, v now and after the predicted update, checksum of the
+ * gradient words, wrong form. words: length of every chunk for the given code table. hist: symbols of sampled chunks. */
+extern "C" __global__ void scan(const Tensor *tensors, const u32 *owner, const double *scalars, const u32 *table, u32 chunks,
+                                int kind, u32 *words, u32 *hist, u64 *out) {
+    __shared__ u32 length, any, wrong;
+    u32 c = blockIdx.x;
+    if (c >= chunks) return;
+    u32 id = owner[c];
+    const Tensor t = tensors[id];
+    u64 at = (c - t.first) * CHUNK, a[7] = {0};
+    u32 used = 0, some = 0, bad = 0;
+    if (!threadIdx.x) { length = 0; any = 0; wrong = 0; }
+    __syncthreads();
+    double sc[8];
+    for (int k = 0; k < 8; k++) sc[k] = scalars[t.group * 8 + k];
+    const u32 *tab = table + (size_t)NSYM * id;
+    const int brief = t.form != 4, pred = t.rank != 0, sample = (c - t.first) % t.every == 0;
+    for (u64 i = at + threadIdx.x; i < t.n && i < at + CHUNK; i += blockDim.x) {
+        float w = t.w[i], m = t.m[i], v = t.v[i];
+        u64 q = key(i);
+        a[0] += bits(w) * q; a[1] += bits(m) * q; a[2] += bits(v) * q;
+        if (t.g) {
+            u32 x = t.g[i], y = word(t, x, &bad), z = y;
+            int raw = 0;
+            update(kind, w, m, v, real(x), sc);
+            a[3] += bits(w) * q; a[4] += bits(m) * q; a[5] += bits(v) * q; a[6] += y * q;
+            if (pred) z = delta(y, guess(t, i / t.cols, i % t.cols), &raw);
+            used += value_bits(z, raw, pred, brief, tab);
+            some |= z | (u32)raw;
+            if (sample) {
+                u32 e = raw ? 0 : z >> 23 & 255;
+                atomicAdd(hist + NSYM * id + e, 1);
+                if (e) atomicAdd(hist + NSYM * id + 256 + zeros(z, pred), 1);
+            }
+        }
+    }
+    atomicAdd(&length, used);
+    if (some) any = 1;
+    if (bad) wrong = 1;
+    int sums = t.g ? 7 : 3;
+    for (int k = 0; k < sums; k++) { u64 s = total(a[k]); if (LAST_LANE) atomicAdd(out + 8 * id + k, s); }
+    __syncthreads();
+    if (!threadIdx.x) {
+        words[c] = t.g && any ? (length + 31) / 32 : 0;
+        if (wrong) atomicAdd(out + 8 * id + 7, 1ull);
+    }
+}
+
+/* Checksums of the state, out[tensor][3]. */
+extern "C" __global__ void sums(const Tensor *tensors, const u32 *owner, u32 chunks, u64 *out) {
+    u32 c = blockIdx.x * SPAN;
+    u64 a[3] = {0};
+    for (int s = 0; s < SPAN && c < chunks; s++, c++) {
+        u32 id = owner[c];
+        const Tensor t = tensors[id];
+        u64 at = (c - t.first) * CHUNK;
+        for (u64 i = at + threadIdx.x; i < t.n && i < at + CHUNK; i += blockDim.x) {
+            u64 q = key(i);
+            a[0] += bits(t.w[i]) * q; a[1] += bits(t.m[i]) * q; a[2] += bits(t.v[i]) * q;
+        }
+        if (s + 1 == SPAN || c + 1 == chunks || owner[c + 1] != id)
+            for (int k = 0; k < 3; k++) { u64 x = total(a[k]); if (LAST_LANE) atomicAdd(out + 3 * id + k, x); a[k] = 0; }
+    }
+}
+
+/* Write every chunk at its place. ends: running sums of words. */
+extern "C" __global__ void encode(const Tensor *tensors, const u32 *owner, const u32 *table, u32 chunks,
+                                  const u32 *words, const long long *ends, u32 *out) {
+    u32 c = blockIdx.x * blockDim.x + threadIdx.x;
+    if (c >= chunks || !words[c]) return;
+    u32 id = owner[c];
+    const Tensor t = tensors[id];
+    const u32 *tab = table + (size_t)NSYM * id;
+    const int brief = t.form != 4, pred = t.rank != 0;
+    u64 at = (c - t.first) * CHUNK, row = 0, col = 0;
+    if (pred) { row = at / t.cols; col = at % t.cols; }
+    int count = t.n - at < CHUNK ? (int)(t.n - at) : CHUNK;
+    Writer w = {0, 0, out + ends[c] - words[c]};
+    for (int j = 0; j < count; j += 4) {
+        u32 x[4]; u32 bad = 0;
+        int m = count - j < 4 ? count - j : 4;
+        if (m == 4) { uint4 q = *(const uint4 *)(t.g + at + j); x[0] = q.x; x[1] = q.y; x[2] = q.z; x[3] = q.w; }
+        else for (int k = 0; k < m; k++) x[k] = t.g[at + j + k];
+        for (int k = 0; k < m; k++) {
+            u32 y = word(t, x[k], &bad), z = y;
+            int raw = 0;
+            if (pred) { z = delta(y, guess(t, row, col), &raw); if (++col == t.cols) { col = 0; row++; } }
+            put_value(&w, z, y, raw, pred, brief, tab);
+        }
+    }
+    if (w.have) *w.to = (u32)w.acc;
+}

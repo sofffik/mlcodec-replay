@@ -56,6 +56,11 @@ def quick_fingerprint(state, step=None, settings=None, threads=None):
         plain = np.ascontiguousarray(a).reshape(-1)
         value = checksum(plain.view(np.uint32), threads) if a.dtype.itemsize == 4 else plain.tobytes().hex()
         sums.append([name, key, a.shape, a.dtype.str, value])
+    return digest_of(step, settings, sums)
+
+
+def digest_of(step, settings, sums):
+    """sums: [name, key, shape, dtype, checksum] of every array, sorted by name and key."""
     return hashlib.sha256(json.dumps([step, settings, sums]).encode()).digest()
 
 
@@ -196,14 +201,29 @@ class Store:
         if timer:
             # Add only the wait and setup outside encode_delta, never count overlap twice.
             timer.mark("checksum_outside_encode")
+        raw = sum(a.nbytes for parts in state.values() for a in parts.values())
+        node = self.insert(db, branch, step, parent, base, digest, settings, state, payload if base != step else None,
+                           raw=raw, timer=timer, sync_directory=sync_directory)
+        return node, digest
+
+    def chain_bytes(self, db, node):
+        row = (db.execute("SELECT chain_bytes FROM replay_sizes WHERE node=?", (node,)).fetchone()
+               if has_table(db, "replay_sizes") else None)
+        return row[0] if row else 0
+
+    def insert(self, db, branch, step, parent, base, digest, settings, state, payload, *, raw, timer=None,
+               sync_directory=True):
+        """Store one step: a full state if base equals step, else the encoded payload. Return its node.
+
+        state may be None for a payload whose size the caller has already checked against max_chain_bytes.
+        """
         db.execute("""CREATE TABLE IF NOT EXISTS replay_sizes(
                       node INTEGER PRIMARY KEY REFERENCES nodes(id), raw_bytes INTEGER NOT NULL,
                       object_bytes INTEGER NOT NULL, chain_bytes INTEGER NOT NULL)""")
         chain = 0
         if base != step:
-            row = db.execute("SELECT chain_bytes FROM replay_sizes WHERE node=?", (parent,)).fetchone()
-            chain = (row[0] if row else 0) + sum(map(len, payload))
-            if self.max_chain_bytes is not None and chain > self.max_chain_bytes:
+            chain = self.chain_bytes(db, parent) + sum(map(len, payload))
+            if self.max_chain_bytes is not None and chain > self.max_chain_bytes and state is not None:
                 base, chain = step, 0
         # Never reuse a dangling ID after recovery from a damaged index.
         db.execute("CREATE INDEX IF NOT EXISTS replay_history_nodes ON history(node)")
@@ -220,7 +240,6 @@ class Store:
             size = sum(map(len, payload))
         else:
             size = _write_parts(path, payload, fsync=True)
-        raw = sum(a.nbytes for parts in state.values() for a in parts.values())
         db.execute("INSERT INTO replay_sizes VALUES(?,?,?,?)", (node, raw, size, chain))
         # Each file is already durable. One directory sync covers all
         # renames and links preceding publication of the same transaction.
@@ -229,7 +248,7 @@ class Store:
         if timer:
             timer.mark("write")
         db.execute("INSERT INTO history VALUES (?,?,?)", (branch, step, node))
-        return node, digest
+        return node
 
     def sync_objects(self):
         if os.name == "posix":

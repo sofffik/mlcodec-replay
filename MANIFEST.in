@@ -1,5 +1,6 @@
 include build_lib.py LICENSE.md COMMERCIAL.md AUTHORS
-include src_c/fdl4.c src_c/fdl4_tpl.h src_c/replay.c
+include src_c/fdl4.c src_c/fdl4_tpl.h src_c/replay.c src_c/stream.c
+include mlcodec_replay/_gpu/codec.h mlcodec_replay/_gpu/kernels.cu
 include README.md examples/Replay_Local.ipynb
 recursive-include docs *.md *.json
 prune mlcodec_replay/_lib

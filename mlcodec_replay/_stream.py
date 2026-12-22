@@ -116,12 +116,15 @@ def vectors(train, count=max(RANKS)):
     if keep.sum() < 2:
         return None
     x = train[keep] / norm[keep, None]
-    q = np.random.default_rng(0).standard_normal((x.shape[1], min(count + 8, *x.shape))).astype(np.float32)
-    for _ in range(3):
-        q = np.linalg.qr(x.T @ (x @ q))[0]
-    r = np.linalg.svd(x @ q, full_matrices=False)[2]
-    basis = (r @ q.T)[:count].astype(np.float32)
-    return basis if np.isfinite(basis).all() else None
+    q = np.random.default_rng(0).standard_normal((len(x), min(count + 8, *x.shape))).astype(np.float32)
+    for _ in range(3):                               # subspace iteration; only the short side is orthogonalized
+        q = np.linalg.qr(x @ (x.T @ q))[0]
+    b = q.T @ x
+    power, turn = np.linalg.eigh(b.astype(np.float64) @ b.T)
+    power, turn = power[::-1][:count], turn[:, ::-1][:, :count]
+    good = power > 1e-8 * power[0]
+    basis = ((turn[:, good] / np.sqrt(power[good])).T @ b).astype(np.float32)
+    return basis if len(basis) and np.isfinite(basis).all() else None
 
 
 def fit(rows, V):
@@ -183,12 +186,12 @@ def choose(words, rows):
     return best
 
 
-def assemble(rank, check, lens, U, V, sizes, pieces, threads=None):
-    """The stored form. U: rows x rank, V: rank x cols, both bfloat16 words or None."""
+def parts(rank, check, lens, U, V, sizes, pieces, threads=None):
+    """The stored form in pieces. U: rows x rank, V: rank x cols, both bfloat16 words or None."""
     code = lambda a: compress(as_bf16(np.ascontiguousarray(a).reshape(-1)), level=0, threads=threads)
     u, v = (code(U.T), code(V)) if rank else (b"", b"")
-    return b"".join((HEAD.pack(1, rank, check, int(sizes.sum(dtype=np.int64)), len(u), len(v)),
-                     pack_lengths(lens), u, v, sizes.tobytes(), *pieces))
+    return [HEAD.pack(1, rank, check, int(sizes.sum(dtype=np.int64)), len(u), len(v)),
+            pack_lengths(lens), u, v, sizes.tobytes(), *pieces]
 
 
 def encode(words, rows, threads):
@@ -200,7 +203,7 @@ def encode(words, rows, threads):
         U = np.concatenate(_pieces(rows, threads, lambda a, b: fit(_values(words[a * cols:b * cols]).reshape(-1, cols), V),
                                    max(1, _PIECE // cols)))
     lens, sizes, pieces, zeros = _payload(words, cols, U, V, threads)
-    return assemble(rank, checksum(words, threads), lens, U, V, sizes, pieces, threads), zeros
+    return b"".join(parts(rank, checksum(words, threads), lens, U, V, sizes, pieces, threads)), zeros
 
 
 def decode(blob, rows, n, dtype, threads):

@@ -5,9 +5,11 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import numpy as np
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import mlcodec_replay as R
-from mlcodec_replay import distributed
+from mlcodec_replay import _stream, distributed
 from mlcodec_replay._dashboard import snapshot
 from mlcodec_replay._store import fingerprint
 
@@ -57,6 +59,19 @@ class AdaptiveHistory(unittest.TestCase):
                 self.assertEqual(run._store.adaptive, storage)
                 self.record(run)
             self.check_version(run, version)
+
+    def test_recorder_passes_the_matrix_shape(self):
+        p = torch.nn.Parameter(torch.zeros(256, 256))
+        opt = torch.optim.AdamW([p], lr=0.001, fused=True)
+        run = R.Replay.create(self.path, opt, level="adaptive")
+        grad = p.grad = torch.randn(256, 1) @ torch.randn(1, 256)
+        run.record()
+        file, = run._store.objects.glob("*.mlrs")
+        tensor, = R.step_info(file)["tensors"]
+        self.assertEqual((tensor["rows"], tensor["codecs"]["g"]), (256, "stream"))
+        flat = _stream.encode(grad.numpy().reshape(-1).view(np.uint32), 0, 1)[0]
+        self.assertLess(tensor["parts"]["g"][1], 0.8 * len(flat))
+        self.check_version(run)
 
     def test_history_of_replay_1_3_is_continued_in_its_own_form(self):
         self.p = torch.nn.Parameter(torch.linspace(-1, 1, 8192).reshape(64, 128))

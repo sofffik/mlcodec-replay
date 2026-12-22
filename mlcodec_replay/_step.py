@@ -76,6 +76,7 @@ def _encode_parts(kind, groups, prev, grads, new, level, threads, adaptive=False
         level = 1
     blobs, off = [], 0
     seen = set()
+    rows = {}  # first dimension of tensors that arrive flattened
     factor = None  # clipping scales every gradient of a step by the same number
 
     def append(blob):
@@ -144,8 +145,11 @@ def _encode_parts(kind, groups, prev, grads, new, level, threads, adaptive=False
                 ent["grad_dtype"], ent["grad_scale"] = "scaled-bfloat16", factor.hex()
             del found
         if v2:
-            rows = ent["shape"][0] if len(ent["shape"]) > 1 else 0
-            codec, blob = _adaptive.gradient(grad, threads, None if old else rows)
+            if len(ent["shape"]) > 1 and g.size:
+                ent["rows"] = ent["shape"][0]
+            elif rows.get(name) and not old:
+                ent["rows"] = rows[name]
+            codec, blob = _adaptive.gradient(grad, threads, None if old else ent.get("rows", 0))
             ent["codecs"] = {"g": codec}
             payloads.append(("g", blob))
         else:
@@ -177,6 +181,7 @@ def _encode_parts(kind, groups, prev, grads, new, level, threads, adaptive=False
         if sc.size != ns:
             raise ValueError("%s needs %d scalars, got %d" % (kind, ns, sc.size))
         header["groups"].append({"scalars": [float(x).hex() for x in sc]})
+        rows.update(grp.get("rows", {}))
         for name in grp["names"]:
             check(name)
             jobs.append((gi, sc, name))
@@ -196,12 +201,15 @@ def _encode_parts(kind, groups, prev, grads, new, level, threads, adaptive=False
             done[i] = result
         for i in range(len(jobs)):
             store(*done.pop(i))
+    return [_prefix(header), *blobs]
+
+
+def _prefix(header):
     hb = json.dumps(header, separators=(",", ":")).encode()
     if len(hb) > _MAX_HEADER:
         raise ValueError("replay step header exceeds %d bytes" % _MAX_HEADER)
-    magic = _MAGIC_V2 if v2 else MAGIC
-    prefix = magic + struct.pack("<I", len(hb)) + hb + hashlib.blake2b(hb, digest_size=8).digest()
-    return [prefix, *blobs]
+    magic = _MAGIC_V2 if header["format"] == 2 else MAGIC
+    return magic + struct.pack("<I", len(hb)) + hb + hashlib.blake2b(hb, digest_size=8).digest()
 
 
 def encode_step(kind, groups, prev, grads, new, level=1, threads=None):
@@ -398,7 +406,9 @@ def _restore_tensor(kind, sc, t, read, prev, threads, inspect):
     codecs = t.get("codecs")
     if codecs is not None:
         dtype = "float32" if t["grad_dtype"] == "float32" else "bfloat16"
-        rows = t["shape"][0] if len(t["shape"]) > 1 else 0
+        rows = t.get("rows", 0)
+        if type(rows) is not int or rows < 0 or (rows and n % rows):
+            raise DecodeError("invalid number of rows")
         g = _adaptive.read_gradient(codecs["g"], read(*parts["g"]), dtype, n, threads, rows)
     else:
         g = _decompress_numpy(read(*parts["g"]), t["grad_dtype"], (n,), threads=threads)
@@ -413,7 +423,7 @@ def _restore_tensor(kind, sc, t, read, prev, threads, inspect):
         del bits
     if inspect is not None:
         inspect(kind, sc, t, prev, g)
-    need_prediction = codecs is None or any(c in ("predicted", "correction") for c in codecs.values())
+    need_prediction = codecs is None or any(c in ("predicted", "replayed", "correction") for c in codecs.values())
     predicted = replay(kind, sc, prev, g, threads or os.cpu_count() or 1) if need_prediction else {}
     del g
     state = {}

@@ -87,7 +87,7 @@ def validate(t):
                 raise DecodeError("unknown gradient codec")
             if codec != "dense" and length < 8:
                 raise DecodeError("truncated gradient")
-        elif codec in ("unchanged", "predicted"):
+        elif codec in ("unchanged", "predicted", "replayed"):
             if length != 8:
                 raise DecodeError("invalid reference checksum length")
         elif codec not in ("delta", "correction"):
@@ -126,4 +126,8 @@ def read_state(codec, blob, n, predicted, prior, threads):
         ref = predicted
         if codec == "predicted":
             return _check(ref, blob)
+        if codec == "replayed":                      # the same, with the checksum a GPU computes
+            if struct.pack("<Q", _stream.checksum(ref.view(np.uint32), threads)) != blob:
+                raise DecodeError("adaptive checksum mismatch: damaged data or wrong reference")
+            return ref
     return _fdl(blob, "float32", n, threads, ref)

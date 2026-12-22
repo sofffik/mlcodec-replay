@@ -76,6 +76,8 @@ class TorchStepRecorder:
         groups = optimizer.param_groups
         self.names = _parameter_names(groups, names)
         self._params = self._layout()
+        self._rows = {name: len(p) for g, group_names in zip(groups, self.names)
+                      for name, p in zip(group_names, g["params"]) if p.dim() > 1 and p.numel()}
         for g in groups:
             if g.get("maximize") or g.get("amsgrad") or g.get("differentiable"):
                 raise ValueError("TorchStepRecorder: maximize / amsgrad / differentiable are not supported")
@@ -178,8 +180,8 @@ class TorchStepRecorder:
         if meta and len(self.candidates) > 1:
             self.kind = choose_kind(self.candidates, meta, prev, grads, new)
             self.candidates = [self.kind]
-        return [{"scalars": scalars(self.kind, m["hp"], m["step"], m["first"]), "names": m["names"]}
-                for m in meta]
+        return [{"scalars": scalars(self.kind, m["hp"], m["step"], m["first"]), "names": m["names"],
+                 "rows": {n: self._rows[n] for n in m["names"] if n in self._rows}} for m in meta]
 
 
 def _restore_plan(optimizer, state, names):

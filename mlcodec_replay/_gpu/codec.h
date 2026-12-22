@@ -22,11 +22,13 @@ typedef unsigned int u32;
 typedef unsigned short u16;
 typedef unsigned long long u64;
 
-HD u64 mix(u32 x, u64 i) {
-    u64 z = ((u64)x << 32 | (u32)i) + 0x9e3779b97f4a7c15ull * (i + 1);
-    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull;
-    z = (z ^ (z >> 27)) * 0x94d049bb133111ebull;
-    return z ^ (z >> 31);
+/* Checksum of an array of words: the sum of x[i] * key(i) mod 2^64, so parts add up in any order. A change of one word is
+ * always found, any other damage with probability about 1 - 2^-32. Not a protection from forgery. */
+HD u32 key(u64 i) {
+    u32 k = (u32)i ^ (u32)(i >> 32) * 0x9e3779b1u;
+    k = (k ^ k >> 16) * 0x85ebca6bu;
+    k = (k ^ k >> 13) * 0xc2b2ae35u;
+    return (k ^ k >> 16) | 1u;
 }
 
 /* The prediction as a word, rounded to bfloat16 so that the distance keeps the trailing zeros of x. Not finite or -0: +0. */
