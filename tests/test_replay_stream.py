@@ -3,7 +3,7 @@ import unittest
 
 import numpy as np
 
-from mlcodec_replay import _adaptive, _matrix
+from mlcodec_replay import _adaptive, _stream
 from mlcodec_replay import _step as S
 from mlcodec_replay._backend import DecodeError, as_bf16
 from mlcodec_replay._native import replay, scalars
@@ -17,7 +17,7 @@ def table(rows=600, cols=96, rank=2, noise=0.02, seed=0):
     x = r.normal(size=(rows, rank)) @ r.normal(size=(rank, cols))
     x = (x + noise * r.normal(size=x.shape)) * np.exp(r.normal(-8, 4, (rows, 1)))
     x[r.random(rows) < 0.2] = 0
-    return _matrix._widen(_matrix._bf16(x.astype(np.float32)))
+    return _stream.widen(_stream.bf16(x.astype(np.float32)))
 
 
 def words(g):
@@ -35,7 +35,7 @@ class Coder(unittest.TestCase):
     def test_common_vectors_save_space(self):
         g = table().reshape(-1)
         codec, blob = self.back(words(g), 600, "bfloat16")
-        self.assertEqual(codec, "matrix")
+        self.assertEqual(codec, "stream")
         plain = _adaptive.gradient(as_bf16(words(g)), 2, 0)[1]
         self.assertLess(len(blob), 0.75 * len(plain))
 
@@ -62,7 +62,7 @@ class Coder(unittest.TestCase):
     def test_damage_is_found(self):
         g = words(table().reshape(-1))
         codec, blob = _adaptive.gradient(as_bf16(g), 1, 600)
-        self.assertEqual(codec, "matrix")
+        self.assertEqual(codec, "stream")
         r = np.random.default_rng(3)
         for i in [*range(0, 60), *r.integers(60, len(blob), 300)]:
             bad = bytearray(blob)
@@ -80,25 +80,25 @@ class Coder(unittest.TestCase):
 class Clipping(unittest.TestCase):
     def test_factor_is_found(self):
         r = np.random.default_rng(5)
-        g = _matrix._widen(_matrix._bf16((r.normal(size=60000) * np.exp(r.normal(-6, 3, 60000))).astype(np.float32)))
+        g = _stream.widen(_stream.bf16((r.normal(size=60000) * np.exp(r.normal(-6, 3, 60000))).astype(np.float32)))
         g[::7] = 0
         for factor in [*r.random(40).astype(np.float32), np.float32(1 / 3), np.float32(0.020837193354964256)]:
             x = g * factor
-            found = _matrix.unscale(x, None, 2)
+            found = _stream.unscale(x, None, 2)
             self.assertIsNotNone(found, factor)
-            np.testing.assert_array_equal(_matrix.rescale(*found, 2).view(np.uint32), x.view(np.uint32))
+            np.testing.assert_array_equal(_stream.rescale(*found, 2).view(np.uint32), x.view(np.uint32))
 
     def test_tiny_products_and_other_values(self):
         r = np.random.default_rng(6)
-        g = _matrix._widen(_matrix._bf16(r.normal(size=60000).astype(np.float32)))
+        g = _stream.widen(_stream.bf16(r.normal(size=60000).astype(np.float32)))
         g[40000:] *= np.float32(2.0 ** -122)
         x = g * np.float32(0.0208371933)
-        found = _matrix.unscale(x, None, 2)
+        found = _stream.unscale(x, None, 2)
         self.assertIsNotNone(found)
-        np.testing.assert_array_equal(_matrix.rescale(*found, 1).view(np.uint32), x.view(np.uint32))
-        self.assertIsNone(_matrix.unscale(r.normal(size=60000).astype(np.float32), None, 2))
+        np.testing.assert_array_equal(_stream.rescale(*found, 1).view(np.uint32), x.view(np.uint32))
+        self.assertIsNone(_stream.unscale(r.normal(size=60000).astype(np.float32), None, 2))
         x[12345] = np.nextafter(x[12345], np.float32(9))
-        self.assertIsNone(_matrix.unscale(x, 0.0208371933, 2))
+        self.assertIsNone(_stream.unscale(x, 0.0208371933, 2))
 
 
 class Files(unittest.TestCase):
@@ -107,7 +107,7 @@ class Files(unittest.TestCase):
         prev, grads = {}, {}
         for i, (rows, cols) in enumerate(((600, 96), (64, 300), (5, 7), (1, 9000))):
             g = table(rows, cols, seed=i) if rows > 9 else r.normal(size=(rows, cols)).astype(np.float32)
-            g = _matrix._widen(_matrix._bf16(g)) * np.float32(factor or 1)
+            g = _stream.widen(_stream.bf16(g)) * np.float32(factor or 1)
             if not factor:                                     # full float32 gradients
                 g = (g * (1 + 1e-3 * r.normal(size=g.shape))).astype(np.float32)
             name = "t%d" % i
@@ -135,7 +135,7 @@ class Files(unittest.TestCase):
                         self.assertEqual(got[name][key].tobytes(), a.tobytes(), (name, key))
             kinds = {t["grad_dtype"] for t in S.step_info(blob)["tensors"]}
             self.assertIn({1: "bfloat16", 0: "float32"}.get(factor, "scaled-bfloat16"), kinds)
-            self.assertIn("matrix", {t["codecs"]["g"] for t in S.step_info(blob)["tensors"]})
+            self.assertIn("stream", {t["codecs"]["g"] for t in S.step_info(blob)["tensors"]})
             self.assertEqual(S.step_stats(blob)["total_bytes"], len(blob))
 
     def test_clipping_costs_almost_nothing(self):

@@ -35,18 +35,18 @@ class AdaptiveHistory(unittest.TestCase):
         self.gradient(writer.step + 1)
         writer.record()
 
-    def check_version(self, run, version=2):
+    def check_version(self, run, version=3):
         with run._store.transaction() as db:
             self.assertEqual(db.execute("SELECT version FROM config").fetchone()[0], version)
         for file in run._store.objects.glob("*.mlrs"):
-            self.assertEqual(R.step_info(file)["format"], version)
+            self.assertEqual(R.step_info(file)["format"], min(version, 2))
         self.assertTrue(all(x["valid"] for x in run.verify()))
 
     def test_version_selected_before_first_delta_and_inherited(self):
         # A v1 reader must reject an incompatible writer even before its first delta.
-        for version, storage in ((1, True), (2, False), (2, True)):
+        for version, storage in ((1, True), (3, False), (3, True)):
             path = self.root / ("%s-%s" % (version, storage))
-            level = "adaptive" if version == 2 else "balanced"
+            level = "adaptive" if version == 3 else "balanced"
             run = R.Replay.create(path, self.opt, level=level, adaptive=storage)
             self.check_version(run, version)
             self.assertEqual(R.Replay.open(path).compression_level, level)
@@ -58,8 +58,21 @@ class AdaptiveHistory(unittest.TestCase):
                 self.record(run)
             self.check_version(run, version)
 
+    def test_history_of_replay_1_3_is_continued_in_its_own_form(self):
+        self.p = torch.nn.Parameter(torch.linspace(-1, 1, 8192).reshape(64, 128))
+        self.opt = torch.optim.AdamW([self.p], lr=0.001, fused=True)
+        run = R.Replay.create(self.path, self.opt, level="adaptive2")
+        for load in (R.Replay.open, R.Replay.resume, R.Replay.open):
+            self.p.grad = torch.randn(64, 1) @ torch.randn(1, 128)  # the present form would use a common vector
+            run.record()
+            self.assertEqual(run.compression_level, "adaptive")
+            run = load(self.path, self.opt, level="adaptive")
+        self.check_version(run, 2)
+        for file in run._store.objects.glob("*.mlrs"):
+            self.assertEqual({t["codecs"]["g"] for t in R.step_info(file)["tensors"]}, {"dense"})
+
     def test_mismatched_writers_fail_before_changing_the_optimizer(self):
-        for version, level, wrong in ((1, 1, "adaptive"), (2, "adaptive", "balanced"), (2, "adaptive", 0)):
+        for version, level, wrong in ((1, 1, "adaptive"), (3, "adaptive", "balanced"), (3, "adaptive", 0)):
             path = self.root / str(wrong)
             run = R.Replay.create(path, self.opt, level=level)
             self.record(run)
@@ -115,7 +128,7 @@ class AdaptiveHistory(unittest.TestCase):
         run = R.Replay.create(self.path, self.opt, level="adaptive")
         self.record(run)
         fast = snapshot(run)
-        self.assertEqual(fast["history_version"], 2)
+        self.assertEqual(fast["history_version"], 3)
         self.assertFalse(any("codecs" in node for node in fast["nodes"].values()))
         report = snapshot(run, verify=True)
         delta, = [node for node in report["nodes"].values() if not node["base"]]

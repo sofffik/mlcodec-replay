@@ -23,8 +23,8 @@ def _load():
             p = os.path.join(d, n)
             if d and os.path.exists(p):
                 lib = ctypes.CDLL(p); P = ctypes.c_void_p
-                if not all(hasattr(lib, "mlr_" + suffix) for suffix in
-                           ("adamw_cpu", "pack_sparse", "unpack_sparse", "equal_bytes", "lowrank", "find_scale", "unscale", "rescale")):
+                if not hasattr(lib, "mls_encode") or not all(hasattr(lib, "mlr_" + suffix) for suffix in
+                           ("adamw_cpu", "pack_sparse", "unpack_sparse", "equal_bytes", "find_scale", "unscale", "rescale")):
                     continue  # An older FDL4_LIB_DIR may precede the packaged library.
                 for f in (lib.mlr_adamw_fused, lib.mlr_adamw_fused32, lib.mlr_adamw_foreach, lib.mlr_adamw_cpu):
                     f.argtypes = [ctypes.c_size_t, P, P, P, P, P, P, P, P]; f.restype = None
@@ -37,8 +37,18 @@ def _load():
                 lib.mlr_pack_sparse.restype = size
                 lib.mlr_unpack_sparse.argtypes = [P, size, P, size, size]
                 lib.mlr_unpack_sparse.restype = ctypes.c_int
-                lib.mlr_lowrank.argtypes = [P, P, size, size, size, size, P, P]
-                lib.mlr_lowrank.restype = None
+                u64, integer = ctypes.c_uint64, ctypes.c_int
+                shape = [P, u64, u64, integer, integer, P, P]
+                lib.mls_count.argtypes = shape + [u64, u64, u64, P]
+                lib.mls_count.restype = None
+                lib.mls_encode.argtypes = shape + [u64, u64, P, P, P]
+                lib.mls_encode.restype = u64
+                lib.mls_decode.argtypes = shape + [u64, u64, P, P, P, P, u64]
+                lib.mls_decode.restype = integer
+                lib.mls_hash.argtypes = [P, u64, u64, integer]
+                lib.mls_hash.restype = u64
+                lib.mls_tables.argtypes = [P, integer, P, P, P]
+                lib.mls_tables.restype = integer
                 lib.mlr_find_scale.argtypes = [P, size, P, size]
                 lib.mlr_find_scale.restype = size
                 lib.mlr_unscale.argtypes = [P, size, ctypes.c_float, P]

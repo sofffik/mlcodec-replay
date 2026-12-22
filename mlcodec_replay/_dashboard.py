@@ -122,7 +122,7 @@ def snapshot(run, verify=False, *, layers=False):
                                        metrics=_numbers(metrics), context=bool(context))
                     # Ordinary browsing stays metadata-only. A verified report can
                     # also show the encoding breakdown for each shared delta once.
-                    if verify and run._store.version == 2 and step != base and size is not None:
+                    if verify and run._store.version >= 2 and step != base and size is not None:
                         try:
                             stats = step_stats(run._store._path(node, False))
                         except (DecodeError, OSError):

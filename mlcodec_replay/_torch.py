@@ -85,7 +85,7 @@ class TorchStepRecorder:
         cls = type(optimizer)
         if cls is torch.optim.AdamW or (cls is torch.optim.Adam and all(g.get("weight_decay", 0) == 0 for g in groups)):
             self.candidates = ["adamw_fused", "adamw_fused32"] if fused else ["adamw_foreach"]
-            if level == "adaptive" and all(p.device.type == "cpu" for g in groups for p in g["params"]):
+            if level in ("adaptive", "adaptive2") and all(p.device.type == "cpu" for g in groups for p in g["params"]):
                 self.candidates = ["adamw_cpu"]
         elif cls is torch.optim.SGD:
             self.candidates = ["sgd_fused" if fused else "sgd_foreach"]

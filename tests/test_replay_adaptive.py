@@ -50,7 +50,7 @@ def test_gradient_bits_and_recipes(kind, bf16, sparse):
         0x7fc10000 if bf16 else 0x7fc10001]
     data = example(g, kind)
     data[4]["x"]["w"].view(np.uint32)[-1] = 0xffc00002
-    blob = check(data, "sparse" if sparse else "dense")
+    blob = check(data, "sparse" if sparse else "stream")
     t = R.step_info(blob)["tensors"][0]
     assert t["grad_dtype"] == ("bfloat16" if bf16 else "float32")
     assert t["codecs"]["w"] == "correction"
@@ -76,9 +76,9 @@ def test_sample_is_only_a_hint():
     new["m"] = old["m"].copy()
     new["w"] = old["w"].copy()
     new["w"].view(np.uint32)[-1] += 1  # invisible to the sample
-    blob = check(data, "dense")
+    blob = check(data, "stream")
     assert R.step_info(blob)["tensors"][0]["codecs"] == dict(
-        g="dense", w="delta", m="unchanged", v="predicted")
+        g="stream", w="delta", m="unchanged", v="predicted")
 
 
 @pytest.mark.parametrize("payload", [

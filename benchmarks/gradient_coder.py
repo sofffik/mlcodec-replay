@@ -121,8 +121,8 @@ def code(a):
             sizes[where][0] += t["parts"]["g"][1]
             sizes[where][1] += t["n"]
             c = t["codecs"]["g"]
-            if c == "matrix":
-                c += str(blob[S._parse(blob)[2] + t["parts"]["g"][0] + 9])
+            if c == "stream":
+                c += str(blob[S._parse(blob)[2] + t["parts"]["g"][0] + 1])
             ranks[c] = ranks.get(c, 0) + 1
         res(stage="code", package=a.package, version=getattr(mlcodec_replay, "__version__", None), variant=variant,
             bpp=len(blob) / n, enc_s=enc, dec_s=dec, exact=exact, codecs=ranks, threads=os.cpu_count(),

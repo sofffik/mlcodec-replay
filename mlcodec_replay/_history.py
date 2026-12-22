@@ -19,9 +19,12 @@ from ._recovery import inspect_history, recover
 from ._training import TrainingState
 from ._step import _encode_parts
 from ._storage import storage, restore_many
-from ._store import Store, check_number, copy_branch, fingerprint, tip
+from ._store import Store, check_number, copy_branch, tip
 from ._torch import TorchStepRecorder, _same_state, apply_state
 from ._what_if import preview
+
+
+_VERSIONS = {"adaptive": 3, "adaptive2": 2}  # any other level writes version 1
 
 
 class _Update(NamedTuple):
@@ -91,7 +94,7 @@ class Replay:
         self._training = training
         self._training_blob = None
         self.recovery = None
-        self._store = Store(path, version=2 if level == "adaptive" else 1)
+        self._store = Store(path, version=_VERSIONS.get(level, 1))
         self.last_record_ms = None
         self._writer_lock = Lock()
         self._cache = None
@@ -112,7 +115,8 @@ class Replay:
         Periodically write an independent base. Zero disables periodic bases.
         max_chain_bytes additionally limits delta bytes per chain. adaptive=True
         selects compression by stream and shares identical training blocks.
-        level="adaptive" creates a v2 history requiring Replay 1.3 or newer.
+        level="adaptive" creates a v3 history requiring Replay 1.4 or newer.
+        A v2 history written by Replay 1.3 is continued in its own form.
         The default "balanced" level preserves v1 compatibility. The separate
         adaptive storage flag works with either format.
         """
@@ -155,14 +159,16 @@ class Replay:
         store = Store(path)
         with store.transaction() as db:
             config = db.execute("SELECT version,start,interval,layout FROM config").fetchone()
-            if config is None or config["version"] not in (1, 2):
+            if config is None or config["version"] not in (1, 2, 3):
                 raise DecodeError("unsupported Replay history version")
             version = config["version"]
             if level is None:
-                level = "adaptive" if version == 2 else "balanced"
-            elif (level == "adaptive") != (version == 2):
+                level = "adaptive" if version >= 2 else "balanced"
+            elif (level == "adaptive") != (version >= 2):
                 raise ValueError("level=%r is incompatible with Replay history v%d. "
                                  "Omit level to keep the recorded format." % (level, version))
+            if version == 2:
+                level = "adaptive2"  # keep a history of Replay 1.3 readable by that version
             self = cls(store.root, optimizer, names, level, threads, training)
             _, self._start, self._interval, self._layout = config
             self._store.load_policy(db)
@@ -250,9 +256,9 @@ class Replay:
     @property
     def compression_level(self):
         """Active writer level, or the default for this format on an unbound reader."""
-        if self._rec is not None:
-            return self._rec.level
-        return "adaptive" if self._store.version == 2 else "balanced"
+        if self._store.version >= 2:
+            return "adaptive"
+        return "balanced" if self._rec is None else self._rec.level
 
     @property
     def name(self):
@@ -374,7 +380,7 @@ class Replay:
         if not grads:
             raise RuntimeError("record() needs gradients: call backward() first")
         if previous is None:
-            matches = fingerprint(live, number, settings) == digest
+            matches = self._store.fingerprint(live, number, settings, self._threads) == digest
             previous = live
         else:
             matches = _same_state(previous, live)

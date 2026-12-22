@@ -14,7 +14,7 @@ from contextlib import contextmanager
 import numpy as np
 
 from ._backend import DecodeError, _decompress_numpy, as_bf16, compress
-from . import _adaptive, _matrix
+from . import _adaptive, _stream
 from ._native import KINDS, ADAPTIVE_KINDS, replay
 
 MAGIC = b"MLRSTEP1"
@@ -64,7 +64,8 @@ def _next_counter(parts):
 
 
 def _encode_parts(kind, groups, prev, grads, new, level, threads, adaptive=False):
-    v2 = level == "adaptive"
+    v2 = level in ("adaptive", "adaptive2")
+    old = level == "adaptive2"  # continue a history of Replay 1.3 with the forms that version reads
     kinds = ADAPTIVE_KINDS if v2 else KINDS
     if kind not in kinds:
         raise ValueError("unknown replay kind %r" % (kind,))
@@ -136,7 +137,7 @@ def _encode_parts(kind, groups, prev, grads, new, level, threads, adaptive=False
         else:
             ent["grad_dtype"] = "float32"
             grad = g
-            found = _matrix.unscale(g, factor, threads) if v2 else None
+            found = _stream.unscale(g, factor, threads) if v2 and not old else None
             if found is not None:
                 # A new name, so that a reader without this form refuses the file.
                 grad, factor = as_bf16(found[0]), found[1]
@@ -144,7 +145,7 @@ def _encode_parts(kind, groups, prev, grads, new, level, threads, adaptive=False
             del found
         if v2:
             rows = ent["shape"][0] if len(ent["shape"]) > 1 else 0
-            codec, blob = _adaptive.gradient(grad, threads, rows)
+            codec, blob = _adaptive.gradient(grad, threads, None if old else rows)
             ent["codecs"] = {"g": codec}
             payloads.append(("g", blob))
         else:
@@ -187,7 +188,7 @@ def _encode_parts(kind, groups, prev, grads, new, level, threads, adaptive=False
         # the largest tensor that has one and is then fixed, so the bytes do not depend on thread timing.
         order = sorted(range(len(jobs)), key=lambda i: (-np.size(grads[jobs[i][2]]), i))
         done, at = {}, 0
-        while at < len(order) and (np.size(grads[jobs[order[at]][2]]) >= _LARGE or (factor is None and at < 2)):
+        while at < len(order) and (np.size(grads[jobs[order[at]][2]]) >= _LARGE or (factor is None and not old and at < 2)):
             ent, payloads, factor = encode(*jobs[order[at]], threads, factor)
             done[order[at]] = ent, payloads
             at += 1
@@ -402,7 +403,7 @@ def _restore_tensor(kind, sc, t, read, prev, threads, inspect):
     else:
         g = _decompress_numpy(read(*parts["g"]), t["grad_dtype"], (n,), threads=threads)
     if t["grad_dtype"] == "scaled-bfloat16":
-        g = _matrix.rescale(np.ascontiguousarray(g).view(np.uint16), float.fromhex(t["grad_scale"]), threads)
+        g = _stream.rescale(np.ascontiguousarray(g).view(np.uint16), float.fromhex(t["grad_scale"]), threads)
     elif t["grad_dtype"] == "bfloat16":
         # Keep raw bits in NumPy. Importing torch to expand a bfloat16 costs
         # more than decoding the first step on some hosts.

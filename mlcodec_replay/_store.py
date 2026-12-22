@@ -11,10 +11,13 @@ from contextlib import closing, contextmanager
 from itertools import zip_longest
 from pathlib import Path
 
+import numpy as np
+
 from ._backend import DecodeError, _MAXBLK
 from ._metadata import has_table, save_annotation
 from ._base import load_base, save_base
 from ._step import _write_parts, load_step
+from ._stream import checksum
 
 _PARALLEL_BYTES = 8 << 20
 
@@ -40,6 +43,20 @@ def fingerprint(state, step=None, settings=None):
             digest.update(json.dumps([name, key, a.shape, a.dtype.str]).encode())
             digest.update(memoryview(a).cast("B"))
     return digest.digest()
+
+
+def quick_fingerprint(state, step=None, settings=None, threads=None):
+    """The same coverage with a 64-bit checksum per array, which many threads or a GPU can compute.
+
+    It finds damage and mistakes. Like the SHA-256 form, which sits next to the data, it is no protection from forgery.
+    """
+    items = [(name, key, a) for name in sorted(state) for key, a in sorted(state[name].items())]
+    sums = []
+    for name, key, a in items:
+        plain = np.ascontiguousarray(a).reshape(-1)
+        value = checksum(plain.view(np.uint32), threads) if a.dtype.itemsize == 4 else plain.tobytes().hex()
+        sums.append([name, key, a.shape, a.dtype.str, value])
+    return hashlib.sha256(json.dumps([step, settings, sums]).encode()).digest()
 
 
 def check_number(n):
@@ -92,6 +109,11 @@ class Store:
         self.version = version
         self.adaptive = False
         self.max_chain_bytes = None
+
+    def fingerprint(self, state, step, settings, threads=None):
+        if self.version < 3:
+            return fingerprint(state, step, settings)
+        return quick_fingerprint(state, step, settings, threads)
 
     def load_policy(self, db):
         if has_table(db, "storage_policy"):
@@ -160,15 +182,15 @@ class Store:
         # Only private CPU snapshots cross threads. Finish both operations
         # before creating a file. A queued delta may already be encoding.
         if prepared is not None:
-            digest = fingerprint(state, step, settings)
+            digest = self.fingerprint(state, step, settings, threads)
             payload = prepared.result()
-        elif base != step and _can_overlap(state, threads):
+        elif self.version < 3 and base != step and _can_overlap(state, threads):
             with ThreadPoolExecutor(max_workers=1) as pool:
-                checksum = pool.submit(fingerprint, state, step, settings)
+                waiting = pool.submit(self.fingerprint, state, step, settings)
                 payload = encode_delta()
-                digest = checksum.result()
+                digest = waiting.result()
         else:
-            digest = fingerprint(state, step, settings)
+            digest = self.fingerprint(state, step, settings, threads)
             if base != step:
                 payload = encode_delta()
         if timer:
@@ -273,9 +295,8 @@ class Store:
         except (DecodeError, FileNotFoundError) as e:
             raise DecodeError("cannot read step %d on %r: %s" % (number, branch, e)) from e
 
-    @staticmethod
-    def _checked(state, step, target):
-        if fingerprint(state, step, target["settings"]) != target["digest"]:
+    def _checked(self, state, step, target):
+        if self.fingerprint(state, step, target["settings"]) != target["digest"]:
             raise DecodeError("history checksum mismatch at step %d" % step)
         return (step, target["node"]), state, target["settings"]
 

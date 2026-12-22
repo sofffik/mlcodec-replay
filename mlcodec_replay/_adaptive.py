@@ -7,12 +7,13 @@ import struct
 import numpy as np
 
 from ._backend import DecodeError, _decompress_numpy, _lib, compress
-from . import _matrix
+from . import _stream
 from ._native import _L, _equal_bytes
 
 _hash = _lib.fdl4_hash64
 _hash.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
 _hash.restype = ctypes.c_uint64
+_STREAM = 4096  # values; below, the fixed header of a stream weighs too much
 
 
 def _checksum(a):
@@ -27,7 +28,10 @@ def _check(a, saved):
 
 
 def gradient(a, threads, rows=0):
-    """Try a bounded gap list for very sparse data, then the matrix form. FDL4 handles the rest."""
+    """Try a bounded gap list for very sparse data, then the gradient stream. FDL4 handles the rest.
+
+    rows=None leaves out the stream, which Replay 1.3 cannot read.
+    """
     width = a.dtype.itemsize
     # Bail out early on dense tensors. Use integer views to count -0 as a literal.
     words = a.view(np.uint16 if width == 2 else np.uint32)
@@ -38,9 +42,13 @@ def gradient(a, threads, rows=0):
         used = _L().mlr_pack_sparse(a.ctypes.data, a.size, width, buf.ctypes.data, buf.size)
         if used:
             return "sparse", _checksum(a) + buf[:used - 1].tobytes()
-    blob = _matrix.encode(np.asarray(words), rows, threads) if rows else None
-    if blob is not None:
-        return "matrix", _checksum(a) + blob
+    if a.size >= _STREAM and rows is not None:
+        blob, zeros = _stream.encode(np.asarray(words), rows, threads)
+        if zeros < 0.25:
+            return "stream", blob
+        # Many single zeros: the bitmap of FDL4 may be smaller than one code per value.
+        other = compress(a, level=0, threads=threads)
+        return ("stream", blob) if len(blob) <= len(other) else ("dense", other)
     return "dense", compress(a, level=0, threads=threads)
 
 
@@ -75,7 +83,7 @@ def validate(t):
     for part, codec in codecs.items():
         length = t["parts"][part][1]
         if part == "g":
-            if codec not in ("sparse", "dense", "matrix"):
+            if codec not in ("sparse", "dense", "stream"):
                 raise DecodeError("unknown gradient codec")
             if codec != "dense" and length < 8:
                 raise DecodeError("truncated gradient")
@@ -95,9 +103,8 @@ def _fdl(blob, dtype, n, threads, ref=None):
 def read_gradient(codec, blob, dtype, n, threads, rows=0):
     if codec == "dense":
         return _fdl(blob, dtype, n, threads)
-    if codec == "matrix":
-        out = _matrix.decode(bytes(blob[8:]), rows, n, dtype, threads)
-        return _check(out.view(np.int16 if dtype == "bfloat16" else np.float32), bytes(blob[:8]))
+    if codec == "stream":
+        return _stream.decode(bytes(blob), rows, n, dtype, threads).view(np.int16 if dtype == "bfloat16" else np.float32)
     data = np.frombuffer(blob, np.uint8, offset=8)
     out = np.zeros(n, np.int16 if dtype == "bfloat16" else np.float32)
     if _L().mlr_unpack_sparse(data.ctypes.data, data.size, out.ctypes.data, n, out.itemsize):

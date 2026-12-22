@@ -153,7 +153,7 @@ function load(name,step){
   const bad=data.branches.reduce((a,b)=>a+Object.keys(b.errors).length,0);
   txt('mode',live?'Локальная сессия':'Автономный отчёт');
   txt('model',data.optimizer+'   ·   '+num(data.parameters)+' параметров'+
-    (data.history_version===2?'   ·   Адаптивное сжатие':''));
+    (data.history_version>=2?'   ·   Адаптивное сжатие':''));
   txt('note',live?'Запросы обрабатываются на этом компьютере. При выборе шага модель в процессе обучения не меняется.':
       'Снимок истории без весов. Для сравнения тензоров, создания веток и экспорта NPZ запустите mlcodec-replay ui ПУТЬ --open.');
   const stats=[['Ветки',data.branches.length],['Уникальные состояния',num(count)],['История с индексом',bytes(data.size)],

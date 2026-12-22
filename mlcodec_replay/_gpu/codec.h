@@ -1,0 +1,143 @@
+/* The gradient stream, shared by the C library and the CUDA kernels (define HD first).
+ * Copyright (c) 2026 Sofia Budman. PolyForm Noncommercial 1.0.0 (LICENSE.md).
+ *
+ * Values are float32 words; bfloat16 gradients are widened. A tensor may have a prediction from a few common vectors:
+ * p = sum over r of U[row][r] * V[r][col], in this order, one rounding per operation. Then the coded number is the
+ * distance of x from p in units in the last place, written in the same sign / exponent / mantissa form (delta()).
+ * One value is: a code for the exponent field; for field 0 one flag bit (0: nothing more, 1: 32 raw bits of x follow);
+ * a value whose exponent or trailing-zero symbol has no code (it was not in the sample) is written raw in the same way;
+ * otherwise the sign, a code for the number of trailing zero mantissa bits, and the bits between the lowest set bit and
+ * the leading one. So sums of bfloat16 values cost only the bits they use. If all values are bfloat16 (short form), there
+ * is no trailing-zero code: the low 16 bits are known to be zero and the other mantissa bits follow as they are.
+ * A chunk holds CHUNK values and starts on a 32-bit word. A chunk of zeros takes no space. Codes are canonical Huffman
+ * codes, first bit in the lowest position. */
+#define CHUNK 1024
+#define LE 11                  /* longest exponent code */
+#define LT 8                   /* longest trailing-zero code */
+#define NT 24
+#define ZM 23                  /* symbol: the mantissa is zero */
+#define NSYM (256 + NT)
+#define WORST 1408             /* words of the largest possible chunk: 44 bits per value */
+typedef unsigned int u32;
+typedef unsigned short u16;
+typedef unsigned long long u64;
+
+HD u64 mix(u32 x, u64 i) {
+    u64 z = ((u64)x << 32 | (u32)i) + 0x9e3779b97f4a7c15ull * (i + 1);
+    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull;
+    z = (z ^ (z >> 27)) * 0x94d049bb133111ebull;
+    return z ^ (z >> 31);
+}
+
+/* The prediction as a word, rounded to bfloat16 so that the distance keeps the trailing zeros of x. Not finite or -0: +0. */
+HD u32 settle(u32 b) {
+    b = (b + 0x7fffu + (b >> 16 & 1u)) & 0xffff0000u;
+    return (b & 0x7f800000u) == 0x7f800000u || !(b << 1) ? 0u : b;
+}
+
+HD long long ordered(u32 x) { return x >> 31 ? -(long long)(x & 0x7fffffffu) : (long long)x; }
+
+/* x as its distance from p. *raw: the distance does not fit, store x itself. */
+HD u32 delta(u32 x, u32 p, int *raw) {
+    *raw = 0;
+    if (x == p) return 0;
+    if (x == 0x80000000u) { *raw = 1; return x; }
+    long long d = ordered(x) - ordered(p);
+    u32 s = d < 0;
+    u64 a = s ? (u64)-d : (u64)d;
+    int n = 64 - CLZ64(a);
+    if (n <= 24) return s << 31 | (u32)n << 23 | ((u32)(a << (24 - n)) & 0x7fffffu);
+    if (a & ((1ull << (n - 24)) - 1)) { *raw = 1; return x; }
+    return s << 31 | (u32)n << 23 | ((u32)(a >> (n - 24)) & 0x7fffffu);
+}
+HD u32 undelta(u32 z, u32 p) {
+    int n = z >> 23 & 255;
+    u64 a = 0x800000u | (z & 0x7fffffu);
+    if (!n) return p;
+    a = n <= 24 ? a >> (24 - n) : n < 40 ? a << (n - 24) : 0;
+    long long o = ordered(p) + (z >> 31 ? -(long long)a : (long long)a);
+    return o < 0 ? 0x80000000u | (u32)-o : (u32)o;
+}
+
+/* The trailing-zero symbol. A distance below 2^24 has zeros by construction, which are not counted. */
+HD int spare(u32 e, int pred) { return pred && e < 24 ? 24 - (int)e : 0; }
+HD int zeros(u32 z, int pred) {
+    u32 m = z & 0x7fffffu;
+    return m ? CTZ32(m) - spare(z >> 23 & 255, pred) : ZM;
+}
+
+/* Short form: mantissa bits that are zero in every value (a distance is a multiple of 2^16). */
+HD int fixed(u32 e, int pred) { return !pred ? 16 : e < 17 ? 23 : 40 - (int)e; }
+
+/* table entries: code | length << 16 */
+HD int is_raw(u32 z, int raw, int pred, int brief, const u32 *t) {
+    u32 e = z >> 23 & 255;
+    return raw || (e ? !t[e] || (!brief && !t[256 + zeros(z, pred)]) : z != 0);
+}
+HD int value_bits(u32 z, int raw, int pred, int brief, const u32 *t) {
+    u32 e = z >> 23 & 255, m = z & 0x7fffffu;
+    if (is_raw(z, raw, pred, brief, t)) return (int)(t[0] >> 16) + 33;
+    if (!e) return (int)(t[0] >> 16) + 1;
+    if (brief) return (int)(t[e] >> 16) + 1 + 23 - fixed(e, pred);
+    return (int)(t[e] >> 16) + 1 + (int)(t[256 + zeros(z, pred)] >> 16) + (m ? 22 - CTZ32(m) : 0);
+}
+
+typedef struct { u64 acc; int have; u32 *to; } Writer;
+HD void put(Writer *w, u32 v, int k) {
+    w->acc |= (u64)v << w->have;
+    w->have += k;
+    if (w->have >= 32) { *w->to++ = (u32)w->acc; w->acc >>= 32; w->have -= 32; }
+}
+/* x: the value itself, z: x or its distance from the prediction */
+HD void put_value(Writer *w, u32 z, u32 x, int raw, int pred, int brief, const u32 *t) {
+    u32 e = z >> 23 & 255, m = z & 0x7fffffu;
+    raw = is_raw(z, raw, pred, brief, t);
+    if (raw || !e) {
+        put(w, t[0] & 0xffff, t[0] >> 16);
+        put(w, raw, 1);
+        if (raw) put(w, x, 32);
+        return;
+    }
+    put(w, t[e] & 0xffff, t[e] >> 16);
+    put(w, z >> 31, 1);
+    if (brief) { put(w, m >> fixed(e, pred), 23 - fixed(e, pred)); return; }
+    u32 k = t[256 + zeros(z, pred)];
+    put(w, k & 0xffff, k >> 16);
+    if (m) { int tz = CTZ32(m); if (tz < 22) put(w, m >> (tz + 1), 22 - tz); }
+}
+
+/* Reading. Past the end the stream continues with zeros; the caller compares the position with the chunk's length.
+   Lookup entries: symbol | length << 8, first 2^LE for exponents, then 2^LT for trailing zeros. */
+typedef struct { const u32 *from; int pos, end, have; u64 acc; } Reader;
+HD void need(Reader *r, int k) {
+    if (r->have < k) { r->acc |= (u64)(r->pos < r->end ? r->from[r->pos] : 0u) << r->have; r->pos++; r->have += 32; }
+}
+HD u32 take(Reader *r, int k) {
+    u32 v = (u32)(r->acc & ((1ull << k) - 1));
+    r->acc >>= k;
+    r->have -= k;
+    return v;
+}
+HD u32 get_value(Reader *r, int *raw, int pred, int brief, const u32 *d) {
+    *raw = 0;
+    need(r, 32);
+    u32 k = d[r->acc & ((1 << LE) - 1)], e = k & 255;
+    take(r, k >> 8);
+    if (!e) {
+        if (!take(r, 1)) return 0;
+        need(r, 32);
+        *raw = 1;
+        return take(r, 32);
+    }
+    u32 s = take(r, 1);
+    if (brief) { int low = fixed(e, pred); return s << 31 | e << 23 | (low < 0 ? 0 : take(r, 23 - low) << low); }
+    k = d[(1 << LE) + (r->acc & ((1 << LT) - 1))];
+    take(r, k >> 8);
+    u32 z = s << 31 | e << 23;
+    if ((k & 255) == ZM) return z;
+    int tz = (int)(k & 255) + spare(e, pred);
+    if (tz > 22) return z;                                  /* only in damaged data */
+    int n = 22 - tz;
+    need(r, n);
+    return z | (take(r, n) << 1 | 1) << tz;
+}

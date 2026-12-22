@@ -172,41 +172,6 @@ API int mlr_unpack_sparse(const uint8_t *src, size_t bytes, uint8_t *dst, size_t
     return 0;
 }
 
-/* Gradient prediction from a few common vectors: row i is the sum over r of U[i][r] * V[r], in this fixed order, one
-   rounding per product and per sum (no contraction), so every CPU gives the same bits. U and V are bfloat16 words.
-   width 2 rounds the sum to bfloat16 (nearest, ties to even), width 4 keeps it. A sum that is not finite becomes +0:
-   NaN bits differ between CPUs. tmp holds cols floats. The result is only a reference: the exact residual is coded. */
-API void mlr_lowrank(const uint16_t *restrict U, const uint16_t *restrict V, size_t rows, size_t cols, size_t rank,
-                     size_t width, float *restrict tmp, uint8_t *restrict out)
-{
-    uint32_t *restrict o4 = (uint32_t *)out;
-    uint16_t *restrict o2 = (uint16_t *)out;
-    for (size_t i = 0; i < rows; i++) {
-        for (size_t j = 0; j < cols; j++) tmp[j] = 0.0f;
-        for (size_t r = 0; r < rank; r++) {
-            const uint16_t *restrict vr = V + r * cols;
-            uint32_t ub = (uint32_t)U[i * rank + r] << 16;
-            float u;
-            memcpy(&u, &ub, 4);
-            for (size_t j = 0; j < cols; j++) {
-                uint32_t vb = (uint32_t)vr[j] << 16;
-                float x;
-                memcpy(&x, &vb, 4);
-                tmp[j] += u * x;
-            }
-        }
-        for (size_t j = 0; j < cols; j++) {
-            uint32_t b;
-            memcpy(&b, tmp + j, 4);
-            if ((b & 0x7f800000u) == 0x7f800000u) b = 0;
-            if (width == 2) {
-                b = (b + 0x7fffu + ((b >> 16) & 1u)) >> 16;
-                o2[i * cols + j] = (uint16_t)((b & 0x7f80u) == 0x7f80u ? 0u : b);
-            } else o4[i * cols + j] = b;
-        }
-    }
-}
-
 /* Gradients that were bfloat16 before a common float factor c (gradient clipping) scaled them: g = c * h, rounded once.
    Find such a c in [0.5, 1) from up to 64 sampled values. A power of two moved between c and h changes nothing while h
    stays normal. Returns the number of float candidates written to c (at most cap), 0 when there is no such factor.
@@ -322,5 +287,7 @@ API void mlr_sgd_foreach(size_t n, const float *w, const float *b, const float *
         wo[i] = canon(__builtin_fmaf(-lr, u, w[i]));                               /* _foreach_add_(params, grads, alpha=-lr) */
     }
 }
+
+#include "stream.c"
 
 API int mlr_version(void) { return 3; }

@@ -1,0 +1,41 @@
+DONEFLAG True
+8
+Model name:                              Intel(R) Xeon(R) CPU @ 2.00GHz
+Mem:              50           1          14           0          35          49
+overlay         236G  5.6G  231G   3% /
+build new 0
+build old 0
+pip 0
+tests 9 passed in 0.97s
+RES {"stage": "capture", "params": 162322944, "warm": 20, "batch": 8, "torch": "2.14.1+cu130", "device": "cuda"}
+RES {"stage": "clip", "norm": 11.99777603149414}
+RES {"stage": "captured", "seconds": 50.20497413200019, "step": 20}
+JOB capture --out /content/cap | rc 0 | 74 s | total 92 s
+RES {"stage": "code", "package": "/content/new", "version": null, "variant": "bf16", "bpp": 0.9290489334643905, "enc_s": [2.8609563789996173, 3.2034550020007373, 2.56859398800043], "dec_s": [0.8942456629993103, 0.8293220090008617, 0.5488068639997437], "exact": true, "codecs": {"matrix0": 1, "dense": 146, "matrix8": 1}, "threads": 8, "grad_types": ["bfloat16", "float32"], "parts": {"input table": 0.09380088851449851, "rest": 1.1895823114193582}}
+RES {"stage": "code", "package": "/content/new", "version": null, "variant": "clip", "bpp": 0.9290937145644672, "enc_s": [3.5977107669996258, 2.4254850239994994, 2.579221110000617], "dec_s": [0.5289044020000802, 0.47828910699990956, 0.4630598290004855], "exact": true, "codecs": {"matrix0": 1, "dense": 146, "matrix8": 1}, "threads": 8, "grad_types": ["float32", "scaled-bfloat16"], "parts": {"input table": 0.09388094862403255, "rest": 1.1895823195041209}}
+RES {"stage": "code", "package": "/content/new", "version": null, "variant": "accum4", "bpp": 1.6236189814300066, "enc_s": [3.797504318999927, 3.1505357669993828, 3.073332961000233], "dec_s": [0.7679023680002501, 0.6612437940002565, 0.5635261629995512], "exact": true, "codecs": {"matrix0": 2, "dense": 146}, "threads": 8, "grad_types": ["float32"], "parts": {"input table": 0.2852416422733116, "rest": 2.041299925671928}}
+RES {"stage": "code", "package": "/content/new", "version": null, "variant": "fp32", "bpp": 2.445118294552371, "enc_s": [3.925964835999366, 3.1635989520000294, 3.229227493000508], "dec_s": [0.686990605999199, 0.5958292909999727, 0.6969204110000646], "exact": true, "codecs": {"matrix0": 1, "dense": 146, "matrix16": 1}, "threads": 8, "grad_types": ["float32"], "parts": {"input table": 0.09379646230087733, "rest": 3.1791840214177647}}
+JOB code --data /content/cap --package /content/new | rc 0 | 58 s | total 151 s
+RES {"stage": "code", "package": "/content/old", "version": null, "variant": "bf16", "bpp": 1.113633221191454, "enc_s": [1.788354934000381, 1.7040002699995966, 1.39690345300005], "dec_s": [1.1699268510001275, 1.2571639049992882, 1.0787132599998586], "exact": true, "codecs": {"dense": 148}, "threads": 8, "grad_types": ["bfloat16", "float32"], "parts": {"input table": 0.10975151288499257, "rest": 1.4268378395212165}}
+RES {"stage": "code", "package": "/content/old", "version": null, "variant": "clip", "bpp": 1.7828052699684895, "enc_s": [1.9394731810007215, 1.5610086480000973, 1.5592765230003351], "dec_s": [1.2664044029997967, 1.0662492459996429, 1.1351601719998143], "exact": true, "codecs": {"dense": 148}, "threads": 8, "grad_types": ["float32"], "parts": {"input table": 0.10980128837501325, "rest": 2.305004503536081}}
+RES {"stage": "code", "package": "/content/old", "version": null, "variant": "accum4", "bpp": 1.6293350864804423, "enc_s": [1.6408399199999621, 1.6345925790001274, 1.6481950300003518], "dec_s": [1.137508957999671, 0.9868835990000662, 1.0214653699995324], "exact": true, "codecs": {"dense": 148}, "threads": 8, "grad_types": ["float32"], "parts": {"input table": 0.30108316436068705, "rest": 2.0438534493865412}}
+RES {"stage": "code", "package": "/content/old", "version": null, "variant": "fp32", "bpp": 2.6366459075557427, "enc_s": [1.5422456489995966, 1.6377521049998904, 1.5109005459999025], "dec_s": [0.9111314650008353, 0.8503569129998141, 0.8929301359994497], "exact": true, "codecs": {"dense": 148}, "threads": 8, "grad_types": ["float32"], "parts": {"input table": 0.10974410997800042, "rest": 3.425552661426188}}
+JOB code --data /content/cap --package /content/old | rc 0 | 42 s | total 193 s
+RES {"stage": "others", "variant": "bf16", "name": "planes+zstd1", "bpp": 1.0316512803020625, "enc_s": 0.789739496999573}
+RES {"stage": "others", "variant": "bf16", "name": "planes+zstd3", "bpp": 1.0488503153318856, "enc_s": 0.964600734000669}
+RES {"stage": "others", "variant": "bf16", "name": "pcodec auto", "bpp": 1.101336401340774, "enc_s": 5.2045244479995745, "exact": true}
+RES {"stage": "others", "variant": "bf16", "name": "pcodec classic", "bpp": 1.291062291230992, "enc_s": 12.339132238000275, "exact": true}
+RES {"stage": "others", "variant": "clip", "name": "planes+zstd1", "bpp": 2.0536976522554937, "enc_s": 0.9061128530001952}
+RES {"stage": "others", "variant": "clip", "name": "planes+zstd3", "bpp": 2.071894716251573, "enc_s": 1.4795042850000755}
+RES {"stage": "others", "variant": "clip", "name": "pcodec auto", "bpp": 1.292099593757984, "enc_s": 12.676835727999787, "exact": true}
+RES {"stage": "others", "variant": "clip", "name": "pcodec classic", "bpp": 1.292099593757984, "enc_s": 12.424298927000564, "exact": true}
+RES {"stage": "others", "variant": "accum4", "name": "planes+zstd1", "bpp": 1.5469360696168744, "enc_s": 0.9062003790004383}
+RES {"stage": "others", "variant": "accum4", "name": "planes+zstd3", "bpp": 1.5912862940682002, "enc_s": 1.3782679050000297}
+RES {"stage": "others", "variant": "accum4", "name": "pcodec auto", "bpp": 1.7310026055219896, "enc_s": 7.026590956999826, "exact": true}
+RES {"stage": "others", "variant": "accum4", "name": "pcodec classic", "bpp": 2.6743645248326695, "enc_s": 4.725165476999791, "exact": true}
+RES {"stage": "others", "variant": "fp32", "name": "planes+zstd1", "bpp": 2.554226456119475, "enc_s": 0.9785222149994297}
+RES {"stage": "others", "variant": "fp32", "name": "planes+zstd3", "bpp": 2.570514239810732, "enc_s": 1.1803972140005499}
+RES {"stage": "others", "variant": "fp32", "name": "pcodec auto", "bpp": 2.621920614007592, "enc_s": 4.995632049000051, "exact": true}
+RES {"stage": "others", "variant": "fp32", "name": "pcodec classic", "bpp": 2.621920614007592, "enc_s": 4.660121608999361, "exact": true}
+JOB others --data /content/cap | rc 0 | 92 s | total 285 s
+NOHUP
