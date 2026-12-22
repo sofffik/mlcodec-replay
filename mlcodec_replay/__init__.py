@@ -8,6 +8,8 @@ and apply_state are optional PyTorch adapters. See docs/ for examples.
 
 Copyright (c) 2026 Sofia Budman. PolyForm Noncommercial 1.0.0 (LICENSE.md).
 """
+__version__ = "1.4.0"
+
 from ._backend import DecodeError
 from ._base import load_base, restore, save_base
 from ._explore import Candidate, Exploration, Optimization, Trial

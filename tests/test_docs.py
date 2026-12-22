@@ -60,3 +60,11 @@ def test_examples_run(name, tmp_path):
     env = dict(os.environ, PYTHONPATH=str(ROOT), PYTHONUTF8="1")
     done = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=300)
     assert done.returncode == 0, done.stderr[-2000:]
+
+
+def test_version_is_the_same_everywhere():
+    import mlcodec_replay
+    version = mlcodec_replay.__version__
+    for name, pattern in (("pyproject.toml", r'(?m)^version = "(.+)"$'), ("CITATION.cff", r'(?m)^version: "?([^"\n]+)"?$'),
+                          ("CHANGELOG.md", r"(?m)^## \[(.+?)\]")):
+        assert re.search(pattern, (ROOT / name).read_text(encoding="utf-8")).group(1) == version, name
