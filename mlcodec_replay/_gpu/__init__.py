@@ -16,7 +16,6 @@ from collections import deque
 from concurrent.futures import Future
 import ctypes
 import json
-import os
 from threading import Condition, Thread, current_thread
 from types import SimpleNamespace
 import warnings
@@ -25,7 +24,6 @@ import numpy as np
 import torch
 
 from .. import _stream
-from .._backend import DecodeError
 from .._metadata import prepare_metrics, save_annotation
 from .._native import _L, scalars
 from .._step import _prefix, light_step

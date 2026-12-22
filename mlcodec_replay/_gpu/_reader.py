@@ -14,7 +14,6 @@ import torch
 
 from .. import _adaptive, _stream
 from .._backend import DecodeError, _decompress_numpy
-from .._native import _L
 from .._step import _next_counter, _source, load_step
 from .._store import digest_of
 from . import ANY, BF16, CHUNK, KEYS, KINDS, NAMES, SCALED, TENSOR
@@ -315,9 +314,9 @@ def inspect(state, entries, paths, device, threads, decode):
     except Wrong:
         broken = True
     except StepFailed as exc:
-        broken = True
+        broken, position = True, exc.position
         try:
-            explain(state, paths, exc.position, device, threads, lambda before: decode(exc.position + 1, before))
+            explain(state, paths, position, device, threads, lambda before: decode(position + 1, before))
         except DecodeError as reason:
             found.append(str(reason))
     if broken:

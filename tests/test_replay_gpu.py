@@ -104,7 +104,7 @@ def test_steps_are_exact_and_coded_on_the_gpu(tmp_path, mode):
     kinds = {t["grad_dtype"] for t in info["tensors"]}
     assert ("scaled-bfloat16" in kinds) == (mode == "clip") and ("bfloat16" in kinds) == (mode == "bf16")
     # The GPU writes about as compactly as the CPU encoder.
-    state = reader.restore(6)
+    reader.restore(6)
     backward(model, opt, 7, mode)
     run.restore(8)
     backward(model, opt, 8, mode)

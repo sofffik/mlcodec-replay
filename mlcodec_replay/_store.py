@@ -323,8 +323,9 @@ class Store:
         try:
             return follow(state, paths, self.device, threads)
         except StepFailed as exc:
-            explain(state, paths, exc.position, self.device, threads,
-                    lambda before: self._decode(branch, rows[exc.position + 1], before, threads))
+            position = exc.position
+            explain(state, paths, position, self.device, threads,
+                    lambda before: self._decode(branch, rows[position + 1], before, threads))
 
     def _checked(self, state, step, target):
         if self.fingerprint(state, step, target["settings"]) != target["digest"]:

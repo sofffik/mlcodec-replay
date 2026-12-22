@@ -41,10 +41,6 @@ def _values(words):
     return widen(words) if words.dtype.itemsize == 2 else words.view(np.float32)
 
 
-def _wrap(words):
-    return as_bf16(words) if words.dtype.itemsize == 2 else words.view(np.float32)
-
-
 def _pieces(count, threads, work, step=_PIECE):
     """Run work(first, last) over count items."""
     threads = threads or os.cpu_count() or 1
