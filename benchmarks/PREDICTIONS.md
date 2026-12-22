@@ -49,3 +49,16 @@ kernel already computes the same update on the GPU. New: one kernel that reads a
 | G3 | The state after every step | bit-exact, checked by the recorded checksums |
 | G4 | Mean return time with a full state every 100 steps | 10-16 s instead of 56 s |
 | G5 | Against snapshots with recomputation, repeatable training | return time equal at K of about 10-20 instead of 76; bytes unchanged |
+
+## Second T4 run (written 2026-12-22, before it)
+
+The first run showed the bit writer at 50 ms (BF16) and 110 ms (FP32) on the T4, with 1.2 ms per 33 M parameters on a laptop GPU: every thread
+wrote to a place of its own, too much for a 4 MB cache. It now collects a chunk in shared memory. CPU coding was slow because every
+coding thread started BLAS threads.
+
+| # | Question | Expected |
+| --- | --- | --- |
+| T1 | Bit writer, BF16 and FP32 | 8-16 ms and 12-25 ms |
+| T2 | Added time, files in RAM, BF16 and FP32, between two plain blocks | 4-7 % and 6-10 % |
+| T3 | Steps without gradient | below 2 % |
+| T4 | CPU coding of all BF16 gradients (it was 4.4 s, zstd-1 0.75 s) | 1.2-2.0 s with the replay of the step included |

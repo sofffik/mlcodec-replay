@@ -13,6 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 import ctypes
 import os
 import struct
+import threading
 
 import numpy as np
 
@@ -101,12 +102,25 @@ def _payload(words, cols, U, V, threads):
     lens, enc, _ = tables(hist, encoder=True)
     sizes = np.empty(chunks, np.uint16)
 
+    room = threading.local()                         # one work buffer per thread: new memory is slower than the coding
+
     def part(a, b):
-        out = np.empty((b - a) * WORST, np.uint32)
+        out = getattr(room, "out", None)
+        if out is None or out.size < (b - a) * WORST:
+            out = room.out = np.empty((b - a) * WORST, np.uint32)
         used = _L().mls_encode(*shape, a, b, enc.ctypes.data, sizes.ctypes.data, out.ctypes.data)
         return out[:used].tobytes()
     pieces = _pieces(chunks, threads, part, _PART)
     return lens, sizes, pieces, int(hist[0, 0]) / max(1, int(hist[0, :256].sum()))
+
+
+def _times(a, b, turned=False):
+    """a @ b, or a.T @ b with turned, in float32 on this thread only: BLAS threads would fight with those of the coder."""
+    a, b = np.ascontiguousarray(a, np.float32), np.ascontiguousarray(b, np.float32)
+    out = np.empty((a.shape[turned], b.shape[1]), np.float32)
+    assert a.shape[not turned] == b.shape[0]
+    _L().mls_matmul(a.ctypes.data, *a.shape, b.ctypes.data, b.shape[1], turned, out.ctypes.data)
+    return out
 
 
 def vectors(train, count=max(RANKS)):
@@ -118,19 +132,19 @@ def vectors(train, count=max(RANKS)):
     x = train[keep] / norm[keep, None]
     q = np.random.default_rng(0).standard_normal((len(x), min(count + 8, *x.shape))).astype(np.float32)
     for _ in range(3):                               # subspace iteration; only the short side is orthogonalized
-        q = np.linalg.qr(x @ (x.T @ q))[0]
-    b = q.T @ x
-    power, turn = np.linalg.eigh(b.astype(np.float64) @ b.T)
+        q = np.linalg.qr(_times(x, _times(x, q, True)))[0]
+    b = _times(x, q, True).T
+    power, turn = np.linalg.eigh(np.einsum("ik,jk->ij", b, b, dtype=np.float64))
     power, turn = power[::-1][:count], turn[:, ::-1][:, :count]
     good = power > 1e-8 * power[0]
-    basis = ((turn[:, good] / np.sqrt(power[good])).T @ b).astype(np.float32)
+    basis = _times(turn[:, good] / np.sqrt(power[good]), b, True)
     return basis if len(basis) and np.isfinite(basis).all() else None
 
 
 def fit(rows, V):
     """Coefficients of the rows for the stored (rounded, nearly orthonormal) vectors, as bfloat16."""
     with np.errstate(over="ignore", invalid="ignore"):
-        u = rows @ widen(V).T
+        u = _times(rows, widen(V).T)
     return bf16(np.nan_to_num(u, nan=0.0, posinf=0.0, neginf=0.0))
 
 
@@ -141,7 +155,7 @@ def _promising(basis, rows, shape):
     if not keep.any():
         return []
     x = rows[keep]
-    left = 1 - np.cumsum((x @ basis.T) ** 2, axis=1) / norm[keep, None]
+    left = 1 - np.cumsum(_times(x, basis.T) ** 2, axis=1) / norm[keep, None]
     bits = -0.5 * np.log2(np.clip(left, 1e-6, 1)).mean(axis=0)
     price = 16 * (shape[0] + shape[1]) / (shape[0] * shape[1])
     return [r for r in RANKS if r <= min(len(basis), min(shape) // 4) and bits[r - 1] > 1.1 * r * price]
@@ -162,7 +176,7 @@ def choose(words, rows):
     test = np.ascontiguousarray(a[gap // 2::gap][:192])
     # Most matrices gain nothing. A small sample of rows and columns shows that before any row is coded.
     train, few = a[::max(1, len(a) // 384)][:384], _values(test[::3])
-    thin = cols // 512 or 1
+    thin = cols // 384 or 1
     basis = vectors(_values(np.ascontiguousarray(train[:, ::thin])))
     if basis is None or not _promising(basis, few[:, ::thin], (live, cols)):
         return 0, None

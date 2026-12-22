@@ -214,3 +214,15 @@ API int mls_tables(const u32 *hist, int tensors, unsigned char *len, u32 *enc, u
     }
     return 0;
 }
+
+/* out = A B, or A' B with turned. A: n x m, B has k columns. On the calling thread alone: the callers already run side by
+ * side, and the threads of a BLAS library would only stand in their way. */
+API void mls_matmul(const float *restrict A, u64 n, u64 m, const float *restrict B, u64 k, int turned, float *restrict out)
+{
+    memset(out, 0, sizeof(float) * (turned ? m : n) * k);
+    for (u64 i = 0; i < n; i++) for (u64 j = 0; j < m; j++) {
+        const float a = A[i * m + j], *restrict b = B + (turned ? i : j) * k;
+        float *restrict to = out + (turned ? j : i) * k;
+        for (u64 r = 0; r < k; r++) to[r] += a * b[r];
+    }
+}

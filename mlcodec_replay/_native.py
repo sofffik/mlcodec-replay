@@ -23,7 +23,7 @@ def _load():
             p = os.path.join(d, n)
             if d and os.path.exists(p):
                 lib = ctypes.CDLL(p); P = ctypes.c_void_p
-                if not hasattr(lib, "mls_encode") or not all(hasattr(lib, "mlr_" + suffix) for suffix in
+                if not hasattr(lib, "mls_matmul") or not all(hasattr(lib, "mlr_" + suffix) for suffix in
                            ("adamw_cpu", "pack_sparse", "unpack_sparse", "equal_bytes", "find_scale", "unscale", "rescale")):
                     continue  # An older FDL4_LIB_DIR may precede the packaged library.
                 for f in (lib.mlr_adamw_fused, lib.mlr_adamw_fused32, lib.mlr_adamw_foreach, lib.mlr_adamw_cpu):
@@ -49,6 +49,8 @@ def _load():
                 lib.mls_hash.restype = u64
                 lib.mls_tables.argtypes = [P, integer, P, P, P]
                 lib.mls_tables.restype = integer
+                lib.mls_matmul.argtypes = [P, u64, u64, P, u64, integer, P]
+                lib.mls_matmul.restype = None
                 lib.mlr_find_scale.argtypes = [P, size, P, size]
                 lib.mlr_find_scale.restype = size
                 lib.mlr_unscale.argtypes = [P, size, ctypes.c_float, P]
