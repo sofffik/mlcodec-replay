@@ -36,7 +36,7 @@ cd mlcodec-replay
 python -m pip install ".[torch]"
 ```
 
-It needs NumPy and a C compiler: Clang or GCC, on Windows the build installs Zig by itself. x86-64 processors need FMA. Reading a history
+It needs NumPy and a C compiler: Clang or GCC, on Windows the build downloads Zig by itself, which can take several minutes. x86-64 processors need FMA. Reading a history
 works without PyTorch: `python -m pip install .`
 
 ## Start
