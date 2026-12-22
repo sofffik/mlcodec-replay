@@ -62,3 +62,5 @@ coding thread started BLAS threads.
 | T2 | Added time, files in RAM, BF16 and FP32, between two plain blocks | 4-7 % and 6-10 % |
 | T3 | Steps without gradient | below 2 % |
 | T4 | CPU coding of all BF16 gradients (it was 4.4 s, zstd-1 0.75 s) | 1.2-2.0 s with the replay of the step included |
+
+The outcome of all of them is in [Results](../docs/results.md#against-what-was-expected).

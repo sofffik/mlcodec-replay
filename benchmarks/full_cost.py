@@ -2,7 +2,8 @@
 
     python full_cost.py [--replay-bpp B --replay-ms MS --step-ms MS --decode-s S ...]
 
-Pure arithmetic on measured numbers. The defaults are T4 measurements: Pythia-160m, 8 x 512 tokens. The delta is XOR with
+Pure arithmetic on measured numbers. The defaults are T4 measurements: Pythia-160m, 8 x 512 tokens, for Replay
+the run of commit 47fc3ea with recording and return on the GPU. The delta is XOR with
 the preceding state on the GPU and nvCOMP ANS (6.893 bytes per parameter, 104 ms to encode, 22 ms to decode). Its times are
 a sum of measured parts with 86 ms for the copy over the bus, not a measured training loop, and it keeps a second copy of
 the state in video memory.
@@ -13,8 +14,8 @@ import argparse
 
 p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 for name, value in (("params", 162322944), ("state-bytes", 1947875920), ("step-ms", 1416.0),
-                    ("replay-bpp", 0.929), ("replay-ms", 328.0), ("decode-s", 0.99), ("replay-load-s", 6.9), ("base-every", 100),
-                    ("save-ms", 446.0), ("save-sync-ms", 2352.0), ("load-s", 1.3), ("recompute-s", 1.46),
+                    ("replay-bpp", 0.930), ("replay-ms", 75.0), ("decode-s", 0.134), ("replay-load-s", 2.87), ("base-every", 100),
+                    ("save-ms", 446.0), ("save-sync-ms", 2352.0), ("load-s", 1.3), ("recompute-s", 1.47),
                     ("delta-bpp", 6.893), ("delta-ms", 190.0), ("delta-decode-s", 0.11)):
     p.add_argument("--" + name, type=type(value), default=value)
 a = p.parse_args()

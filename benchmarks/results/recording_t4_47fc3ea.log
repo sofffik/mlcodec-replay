@@ -1,0 +1,65 @@
+DONEFLAG True
+Tesla T4, 580.82.07, 15360 MiB
+8
+Model name:                              Intel(R) Xeon(R) CPU @ 2.00GHz
+Mem:              50           1          47           0           3          49
+overlay         236G   87M  236G   1% /
+shm              25G     0   25G   0% /dev/shm
+build 0
+pip 0
+tests 0
+...........................                                              [100%]
+=============================== warnings summary ===============================
+tests/test_replay_gpu.py::test_gradients_that_are_views_into_one_buffer
+  /content/new/tests/test_replay_gpu.py:138: RuntimeWarning: Replay: PyTorch's update differs from the known recipes. This run continues on the slower CPU path, which stores exact corrections.
+    writer.flush()
+
+tests/test_replay_gpu.py::test_the_gpu_finds_values_that_are_not_finite
+  /content/new/mlcodec_replay/_history.py:519: RuntimeWarning: Replay: PyTorch's update differs from the known recipes. This run continues on the slower CPU path, which stores exact corrections.
+    writer._close()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+27 passed, 2 warnings in 34.66s
+RES {"stage": "setup", "torch": "2.14.1+cu130", "gpu": "Tesla T4", "params": 162322944, "variant": "bf16", "mode": "gpu", "batch": 8, "seq": 512, "steps": 10, "blocks": 2, "work": "/dev/shm/w"}
+RES {"stage": "block", "plain_ms": 1319.797036500006, "plain_after_ms": 1386.5101425000034, "recorded_ms": 1415.9546173999956, "added_percent": 4.641086450740306, "call_ms": 612.8849900000091, "optimizer_call_ms": 3.146967899954234, "drain_s": 0.09452584600001046, "bytes_per_param": 0.9372172950485669, "misses": 0, "extra_vram_mb": 2.573312}
+RES {"stage": "profile", "kernels_ms": {"scan": 24.715125999989596, "encode": 8.758630499983155, "sums": 7.170262999977695}, "parts_ms": {"_vectors": 3.2589644999916345, "_scan": 25.71178699997745, "_prepare": 43.783082999993894, "optimizer": 20.88883299995814, "_tables": 1.0344919999738522, "_update": 31.09447550002642}, "ranks": {"lm_head.weight": 4}}
+RES {"stage": "block", "plain_ms": 1404.6690983000076, "plain_after_ms": 1448.3431687999996, "recorded_ms": 1510.5670443999998, "added_percent": 5.89278299426601, "call_ms": 653.0642582000269, "optimizer_call_ms": 3.377522700031932, "drain_s": 0.08233755599997039, "bytes_per_param": 0.9385255229229948, "misses": 0, "extra_vram_mb": -0.012288}
+RES {"stage": "restore", "step": 19, "exact": true, "seconds": 14.776239766999993}
+RES {"stage": "summary", "mode": "gpu", "variant": "bf16", "plain_ms": 1389.8298615250042, "other_ms": 1463.2608308999977, "added_percent": [4.641086450740306, 5.89278299426601], "median_percent": 5.266934722503159}
+JOB --mode gpu --work /dev/shm/w --profile --blocks 2 | rc 0 | 204 s | total 253 s
+RES {"stage": "recorded", "steps": 24, "params": 162322944, "mb_per_step": 151.01683075, "torch": "2.14.1+cu130", "gpu": "Tesla T4"}
+RES {"stage": "restore", "device": "cuda", "steps": 6, "seconds": 3.6714290290000235, "all": [4.359165504000089, 3.6455397680000488, 3.6714290290000235], "extra_gb": 2.104144896, "exact": true}
+RES {"stage": "restore", "device": "cuda", "steps": 24, "seconds": 6.075598187999958, "all": [6.0553342030000294, 6.176556512999923, 6.075598187999958], "extra_gb": 2.106970112, "exact": true}
+RES {"stage": "one more step", "device": "cuda", "seconds": 0.13356495327777415}
+RES {"stage": "restore", "device": "cpu", "steps": 6, "seconds": 6.3354853229999435, "all": [6.3354853229999435], "extra_gb": 7.5776e-05, "exact": true}
+RES {"stage": "restore", "device": "cpu", "steps": 24, "seconds": 20.561493724, "all": [20.561493724], "extra_gb": 7.5776e-05, "exact": true}
+RES {"stage": "one more step", "device": "cpu", "seconds": 0.7903338000555588}
+RES {"stage": "upload and kernel", "ms": 133.3768695000117, "steps": 24}
+RES {"stage": "verify", "device": "cuda", "steps": 24, "seconds": 6.172885490999988, "valid": true}
+RES {"stage": "train again", "steps": 24, "seconds_per_step": 1.4691941223750007, "exact": true}
+RES {"stage": "recompute", "steps": 24, "seconds": 35.51160103399991, "of_it_the_start": 1.4911903260000372, "bytes_per_step": 49135.0, "exact": true}
+JOB BACK | rc 0 | 279 s | total 533 s
+RES {"stage": "setup", "torch": "2.14.1+cu130", "gpu": "Tesla T4", "params": 162322944, "variant": "bf16", "mode": "light", "batch": 8, "seq": 512, "steps": 10, "blocks": 2, "work": "/dev/shm/w"}
+RES {"stage": "block", "plain_ms": 1432.984923899994, "plain_after_ms": 1449.9019408999857, "recorded_ms": 1462.1902413000043, "added_percent": 1.4393078794268988, "call_ms": 7.962294799972369, "optimizer_call_ms": 3.303841200045099, "drain_s": 0.008478508000052898, "bytes_per_param": 0.00030265715239861593, "misses": 0, "extra_vram_mb": 2.540544}
+RES {"stage": "block", "plain_ms": 1426.5168186999972, "plain_after_ms": 1449.2468389000123, "recorded_ms": 1418.0573470999889, "added_percent": -1.3787281613093727, "call_ms": 7.7616656999680345, "optimizer_call_ms": 3.2662908999782303, "drain_s": 0.009827251999922737, "bytes_per_param": 0.0003025357893952441, "misses": 0, "extra_vram_mb": -0.014336}
+RES {"stage": "summary", "mode": "light", "variant": "bf16", "plain_ms": 1439.6626305999973, "other_ms": 1440.1237941999966, "added_percent": [1.4393078794268988, -1.3787281613093727], "median_percent": 0.030289859058763025}
+JOB --mode light --work /dev/shm/w --blocks 2 | rc 0 | 150 s | total 683 s
+RES {"stage": "setup", "torch": "2.14.1+cu130", "gpu": "Tesla T4", "params": 162322944, "variant": "fp32", "mode": "gpu", "batch": 8, "seq": 512, "steps": 10, "blocks": 1, "work": "/dev/shm/w"}
+RES {"stage": "profile", "kernels_ms": {"scan": 29.334129500057315, "encode": 12.377754499993898, "sums": 7.190575499976148}, "parts_ms": {"_vectors": 3.435033499954443, "_scan": 30.366588999982014, "_prepare": 52.41122149993771, "optimizer": 20.96607499993297, "_tables": 1.2420624999549545, "_update": 31.591845999969337}, "ranks": {"lm_head.weight": 16}}
+RES {"stage": "block", "plain_ms": 997.4851603999923, "plain_after_ms": 1016.0761872999955, "recorded_ms": 1109.350299000016, "added_percent": 10.187881811218059, "call_ms": 1008.3800221000274, "optimizer_call_ms": 3.6890286000016204, "drain_s": 0.19533878099991853, "bytes_per_param": 2.4602371991232492, "misses": 0, "extra_vram_mb": 2.335744}
+RES {"stage": "restore", "step": 19, "exact": true, "seconds": 19.94181236700001}
+RES {"stage": "summary", "mode": "gpu", "variant": "fp32", "plain_ms": 1006.780673849994, "other_ms": 1109.350299000016, "added_percent": [10.187881811218059], "median_percent": 10.187881811218059}
+JOB --mode gpu --work /dev/shm/w --variant fp32 --profile --blocks 1 | rc 0 | 114 s | total 797 s
+RES {"stage": "setup", "torch": "2.14.1+cu130", "gpu": "Tesla T4", "params": 162322944, "variant": "bf16", "mode": "gpu", "batch": 8, "seq": 512, "steps": 10, "blocks": 1, "work": "/content/w"}
+RES {"stage": "block", "plain_ms": 1426.5075818000014, "plain_after_ms": 1459.6238856000127, "recorded_ms": 1529.1528282999934, "added_percent": 5.965569869035692, "call_ms": 660.9611362000123, "optimizer_call_ms": 3.2879411000294567, "drain_s": 0.5459157719999439, "bytes_per_param": 0.9372172950485669, "misses": 0, "extra_vram_mb": 2.573312}
+RES {"stage": "restore", "step": 13, "exact": true, "seconds": 11.35997855200003}
+RES {"stage": "summary", "mode": "gpu", "variant": "bf16", "plain_ms": 1443.065733700007, "other_ms": 1529.1528282999934, "added_percent": [5.965569869035692], "median_percent": 5.965569869035692}
+JOB --mode gpu --work /content/w --blocks 1 | rc 0 | 126 s | total 923 s
+RES {"stage": "capture", "params": 162322944, "warm": 20, "batch": 8, "torch": "2.14.1+cu130", "device": "cuda"}
+RES {"stage": "clip", "norm": 11.99777603149414}
+RES {"stage": "captured", "seconds": 46.156031154000175, "step": 20}
+JOB CODER capture --out /content/cap | rc 0 | 69 s | total 992 s
+RES {"stage": "code", "package": "/content/new", "version": null, "variant": "bf16", "bpp": 0.9199824702538663, "enc_s": [3.505366284000047, 3.469646971000202, 3.943258859000025], "dec_s": [0.7556592669998281, 0.7380979690001368, 0.7256671509999251], "exact": true, "codecs": {"stream0": 49, "dense": 98, "stream16": 1}, "threads": 8, "grad_types": ["bfloat16", "float32"], "parts": {"input table": 0.09476062622587998, "rest": 1.1773791467070052}}
+RES {"stage": "code", "package": "/content/new", "version": null, "variant": "fp32", "bpp": 2.4358014292791537, "enc_s": [3.743346896000048, 4.042460186999961, 3.7503986379999787], "dec_s": [0.8575609300000906, 1.000499149999996, 0.8419308659999842], "exact": true, "codecs": {"stream0": 49, "dense": 98, "stream16": 1}, "threads": 8, "grad_types": ["float32"], "parts": {"input table": 0.0947283226317324, "rest": 3.166660983078657}}
+JOB CODER code --data /content/cap --kinds bf16,fp32 | rc 0 | 35 s | total 1027 s
+NOHUP
