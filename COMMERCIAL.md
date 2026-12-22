@@ -11,6 +11,6 @@ mlcodec-replay is free for noncommercial use under the PolyForm Noncommercial Li
 
 If you are not sure whether your use is commercial, ask before using it.
 
-**To ask for a licence:** open an issue or a discussion at https://github.com/sofffik (GitHub: sofffik)
+**To ask for a licence:** open an issue at https://github.com/sofffik/mlcodec-replay/issues
 
 Please say who you are, how you want to use mlcodec-replay, and at what scale.
