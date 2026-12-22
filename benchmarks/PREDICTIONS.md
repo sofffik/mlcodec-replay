@@ -15,3 +15,12 @@ on the disk, with noise of about 6 % between processes. `recording.py` alternate
 | R7 | Every restored step | bit-exact, no full snapshot needed |
 
 If R2 fails, the profile must show which part is responsible.
+
+## Full cost, and what recomputation cannot give (written 2026-12-22, before the run)
+
+| # | Question | Expected |
+| --- | --- | --- |
+| C1 | Snapshots every K steps with recomputation against Replay, one T4, repeatable training | snapshots win in bytes, added time and mean return time for every K from about 12 to 70 |
+| C2 | Recomputation as it was, same GPU | bit-exact |
+| C3 | Batch split in two; another attention kernel; one token changed; on the CPU | not exact, each of them |
+| C4 | Restoring from the history without GPU, model code and data | bit-exact, about 1 s per step |

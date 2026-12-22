@@ -1,6 +1,6 @@
 # Storage and recording policies
 
-Replay 1.3.0 lets you choose the encoding of each optimizer update and the
+Replay lets you choose the encoding of each optimizer update and the
 storage of the surrounding history independently. The following example
 enables both options for a new training run.
 
@@ -9,7 +9,7 @@ from mlcodec_replay import Replay, TrainingState
 
 run = Replay.create(
     "run", optimizer, model.named_parameters(),
-    level="adaptive",            # v2 optimizer updates
+    level="adaptive",            # compact gradients, GPU recording
     adaptive=True,               # checkpoint and training-state storage
     training=TrainingState(model),
     checkpoint_interval=100, max_chain_bytes=256 << 20,
@@ -23,22 +23,23 @@ print(run.compression_level, run.storage())
 | --- | --- | --- |
 | `level="balanced"` (default) | `MLRSTEP1` | Keep compatibility with 1.2 readers and use fast corrections for large FP32 updates. |
 | `level=1` | `MLRSTEP1` | Reproduce the 1.1 compression policy. Supply it again on each writer reopen. |
-| `level="adaptive"` | `MLRSTEP2` | Try per-stream encodings for gradients and optimizer state. All readers must support Replay 1.3 or newer. |
+| `level="adaptive"` | `MLRSTEP2` | The most compact form, and the one gpu_writer() needs. All readers must support Replay 1.4 or newer. |
 
-Replay 1.3 reads indexed histories from 1.0 through 1.2.
+Replay 1.4 reads all earlier histories. New `level="adaptive"` histories have version 3. A version 2 history written by
+Replay 1.3 is continued in the form that 1.3 reads.
 Omit `level` on `Replay.open` and `Replay.resume` to get the format's default
-writer, balanced for v1 and adaptive for v2. Check `run.compression_level`
+writer, balanced for version 1 and adaptive for versions 2 and 3. Check `run.compression_level`
 to see the active choice. The format follows branches, search trials,
 background and grouped writes, compact copies and rolling histories.
-Replay 1.2 rejects a v2 history even when it contains only the initial base.
+An older Replay rejects a newer history even when it contains only the initial base.
 
 An incompatible explicit level raises `ValueError`.
-To start using v2 at a saved v1 step, restore it into a live optimizer
+To start using the adaptive level at a saved step of an older history, restore it into a live optimizer
 and create a new history in a separate directory with `level="adaptive"`
 and `start_step=old_run.step`. Supply the matching training context if
 needed. Previous steps, branches and metrics stay in the original directory.
 
-### How v2 chooses an encoding
+### How the adaptive level chooses an encoding
 
 Replay makes a separate choice for each updated tensor and each part of
 its state. For AdamW and Adam with zero weight decay, the PyTorch recorder
@@ -49,16 +50,18 @@ Replay checks that prediction against the actual PyTorch output.
 | Part | Encoding in `step_stats(...)["codec_bytes"]` | What Replay saves |
 | --- | --- | --- |
 | Gradient | `sparse` | Gaps and literal values for a mostly zero gradient when they fit a small bounded buffer. Negative zero is a literal. |
-| Gradient | `dense` | A compressed FDL4 stream for all other gradients. |
+| Gradient | `stream` | One code per value. Two properties of real gradients are used, both without loss. Rows of a matrix that are close to multiples of a few common vectors are stored as the vectors and the exact difference. A gradient that clipping multiplied by one factor is stored as the BF16 values before clipping and the factor. |
+| Gradient | `dense` | An FDL4 stream, for tensors below 4,096 values and gradients with many scattered zeros. |
 | State | `predicted` | An 8-byte checksum when the entire output matches the optimizer prediction bit for bit. |
+| State | `replayed` | The same, written by `gpu_writer()` with a checksum that a GPU computes. |
 | State | `unchanged` | An 8-byte checksum when the entire output matches the previous tensor bit for bit. |
 | State | `delta` | Differences relative to the previous tensor when it matches at least half the sampled words and beats the prediction. |
 | State | `correction` | Differences relative to the predicted tensor in the remaining cases. |
 
 All streams carry checksums. A sample can guide the choice of reference.
 Replay compares every word before replacing a state stream with a checksum.
-In either format a gradient uses BF16 storage only when every FP32 value
-has zero low 16 bits. No values are rounded or pruned. The PyTorch adapter
+A gradient uses BF16 storage only when every FP32 value has zero low 16 bits, or is
+exactly a BF16 value times one common factor. The factor is found from the values and checked on all of them. No values are rounded or pruned. The PyTorch adapter
 still requires dense FP32 tensors, including gradients. For an embedding
 layer use the default `sparse=False` even if most rows have zero gradient.
 
