@@ -70,11 +70,45 @@ def _scan(run, db, branch):
         expected, previous, anchor = step + 1, row["id"], base
 
 
+def _healthy(run, db, branch):
+    """The steps of a branch if the GPU finds every one of them valid, or None: then _scan() decides, on the CPU."""
+    store = run._store
+    if store.device is None or store.version < 3:
+        return None
+    rows = db.execute("""SELECT h.step,h.node,n.id,n.parent,n.base,n.digest,n.settings
+                        FROM history h LEFT JOIN nodes n ON h.node=n.id
+                        WHERE h.branch=? ORDER BY h.step""", (branch,)).fetchall()
+    previous, anchor = None, None
+    for expected, row in enumerate(rows, run._start):
+        if row["step"] != expected or row["id"] is None or not isinstance(row["settings"], str):
+            return None
+        if row["parent"] != previous or (row["base"] != expected and row["base"] != anchor):
+            return None
+        previous, anchor = row["id"], row["base"]
+
+    def chains():
+        starts = [i for i, row in enumerate(rows) if row["step"] == row["base"]] + [len(rows)]
+        for a, b in zip(starts, starts[1:]):
+            yield (store._decode(branch, (rows[a]["step"], rows[a]["node"], True), None, run._threads),
+                   [(row["step"], row["digest"], row["settings"]) for row in rows[a:b]],
+                   [store._path(row["node"], False) for row in rows[a + 1:b]])
+    try:
+        from ._gpu._reader import verify
+        for row in rows:
+            run._read_extra(db, row["node"])
+        return [row["step"] for row in rows] if verify(chains(), store.device, run._threads) else None
+    except Exception:                                # damaged data, or no video memory: the CPU finds the reason
+        return None
+
+
 def inspect_history(run, branch=None):
     """Return diagnostics without moving the cursor or applying any tensors."""
     name = run.name if branch is None else branch
     with run._store.transaction() as db:
         tip(db, name)  # distinguish an unknown branch from an empty report
+        steps = _healthy(run, db, name)
+        if steps is not None:
+            return [dict(step=step, valid=True, reason=None) for step in steps]
         return [dict(step=step, valid=entry is not None, reason=reason)
                 for step, entry, reason in _scan(run, db, name)]
 
@@ -85,7 +119,9 @@ def recover(run):
     latest = reason = None
     with run._store.transaction(write=True) as db:
         requested, _ = tip(db, source)
-        for _, entry, error in _scan(run, db, source):
+        if _healthy(run, db, source) is not None:
+            latest = run._store.read(db, source, None, run._threads)
+        for _, entry, error in () if latest is not None else _scan(run, db, source):
             if entry is not None:
                 latest, reason = entry, None
             elif reason is None:

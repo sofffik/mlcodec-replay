@@ -1,6 +1,8 @@
 """Persist a replay starting point without torch or pickled Python objects.
 Copyright (c) 2026 Sofia Budman. PolyForm Noncommercial 1.0.0 (LICENSE.md).
 """
+from concurrent.futures import ThreadPoolExecutor
+import os
 from zipfile import BadZipFile
 
 import numpy as np
@@ -47,6 +49,22 @@ def save_base(path, state, fsync=False, *, adaptive=False):
         return f.tell()
 
 
+def _arrays(path, fields):
+    """Read the arrays with a few threads: the checksums of a ZIP file take longer than the reading."""
+    def some(first):
+        with np.load(path, allow_pickle=False) as archive:
+            return [archive[field] for field in fields[first::count]]
+    count = min(8, os.cpu_count() or 1, len(fields)) if isinstance(path, (str, os.PathLike)) else 1
+    if count < 2:
+        with np.load(path, allow_pickle=False) as archive:
+            return [archive[field] for field in fields]
+    out = [None] * len(fields)
+    with ThreadPoolExecutor(count) as pool:
+        for first, arrays in enumerate(pool.map(some, range(count))):
+            out[first::count] = arrays
+    return out
+
+
 def load_base(path):
     """Read a starting point saved by save_base, including any per-parameter counters."""
     try:
@@ -58,14 +76,13 @@ def load_base(path):
             state = {name: {} for name in names}
             if len(state) != len(names) or len(set(archive.files)) != len(archive.files):
                 raise ValueError("duplicate entry")
-            for field in archive.files:
-                if field == "names":
-                    continue
+            fields = [field for field in archive.files if field != "names"]
+            for field, array in zip(fields, _arrays(path, fields)):
                 key, _, number = field.partition("_")
                 index = int(number)
                 if str(index) != number or not 0 <= index < len(names):
                     raise ValueError("invalid parameter index")
-                state[names[index]][key] = archive[field]
+                state[names[index]][key] = array
             for name, parts in state.items():
                 _validate(name, parts)
             return state

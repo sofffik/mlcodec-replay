@@ -70,7 +70,16 @@ def check(tmp_path, want):
     assert reader.head == max(want)
     for step, state in want.items():
         assert same(reader.restore(step), state), step
-    assert all(x["valid"] for x in reader.verify())
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            assert same(reader.restore(step, device="cuda"), state), step
+    report = reader.verify()
+    assert all(x["valid"] for x in report)
+    from mlcodec_replay._recovery import _healthy
+    reader._store.device = torch.device("cuda")
+    with reader._store.transaction() as db:
+        assert _healthy(reader, db, "main") == [x["step"] for x in report]
+    reader._store.device = None
     return reader
 
 
@@ -240,3 +249,30 @@ def test_refuses_what_it_cannot_record(tmp_path):
         with run.gpu_writer():
             pass
     assert np.dtype(_gpu.TENSOR).itemsize == 96
+
+
+def test_damage_is_left_to_the_cpu(tmp_path):
+    """The GPU only confirms. The CPU names the reason, and the live tensors stay as they were."""
+    from mlcodec_replay._recovery import _healthy
+    model, opt, run = setup(tmp_path, checkpoint_interval=0)
+    want = {}
+    with run.gpu_writer() as writer:
+        for step in range(1, 7):
+            backward(model, opt, step)
+            writer.record()
+            want[step] = bits(model, opt)
+    files = sorted(run._store.objects.glob("*.mlrs"))
+    good = files[4].read_bytes()                     # step 5
+    for at in (len(good) // 2, len(good) - 9, len(good) // 3):
+        bad = bytearray(good)
+        bad[at] ^= 4
+        files[4].write_bytes(bad)
+        with pytest.raises(R.DecodeError), pytest.warns(RuntimeWarning, match="CPU"):
+            run.restore(6)
+        assert bits(model, opt) == want[6]
+        with run._store.transaction() as db:
+            assert _healthy(run, db, "main") is None
+        assert [x["step"] for x in run.verify() if x["valid"]] == [0, 1, 2, 3, 4]
+    files[4].write_bytes(good)
+    reopened = R.Replay.resume(tmp_path / "run", opt, model.named_parameters())
+    assert reopened.step == 6 and reopened.recovery.reason is None and bits(model, opt) == want[6]

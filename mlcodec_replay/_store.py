@@ -6,6 +6,7 @@ import json
 import os
 import sqlite3
 import time
+import warnings
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
 from itertools import zip_longest
@@ -20,6 +21,7 @@ from ._step import _write_parts, load_step
 from ._stream import checksum
 
 _PARALLEL_BYTES = 8 << 20
+_GPU_STEPS = 2                # shorter chains are not worth moving the state to the GPU
 
 
 def _can_overlap(state, threads):
@@ -114,6 +116,7 @@ class Store:
         self.version = version
         self.adaptive = False
         self.max_chain_bytes = None
+        self.device = None                           # a CUDA device that applies steps when reading, or None
 
     def fingerprint(self, state, step, settings, threads=None):
         if self.version < 3:
@@ -322,8 +325,17 @@ class Store:
     def read(self, db, branch, step, threads):
         """Decode at most one checkpoint interval. Reject holes and broken parent links."""
         step, target = self._target(db, branch, step)
-        state = None
-        for row in self._chain(db, branch, step, target):
+        rows = list(self._chain(db, branch, step, target))
+        state = self._decode(branch, rows[0], None, threads)
+        if self.device is not None and self.version >= 3 and len(rows) > _GPU_STEPS:
+            try:
+                from ._gpu._reader import follow
+                return self._checked(follow(state, [self._path(node, False) for _, node, _ in rows[1:]], self.device, threads),
+                                     step, target)
+            except Exception as exc:                 # the CPU decides what is wrong with the data, if anything is
+                warnings.warn("Replay: going back on the GPU failed (%s: %s). The CPU repeats it."
+                              % (type(exc).__name__, exc), RuntimeWarning, stacklevel=4)
+        for row in rows[1:]:
             state = self._decode(branch, row, state, threads)
         return self._checked(state, step, target)
 

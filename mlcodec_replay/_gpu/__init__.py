@@ -34,6 +34,7 @@ from ._cuda import kernels
 
 KINDS = ("adamw_fused", "adamw_fused32")
 KEYS = ("w", "m", "v")
+NAMES = ("scan", "sums", "encode", "restore")
 CHUNK, NSYM = _stream.CHUNK, _stream.NSYM
 SPAN = 4
 TENSOR = np.dtype([("w", "u8"), ("m", "u8"), ("v", "u8"), ("g", "u8"), ("U", "u8"), ("V", "u8"),
@@ -77,7 +78,7 @@ class GpuWriter:
         self._first = np.cumsum([0] + [-(-n // CHUNK) for n in self._n])
         self._chunks = int(self._first[-1])
         T = len(self._names)
-        self._kernels = kernels(self._device, ("scan", "sums", "encode"))
+        self._kernels = kernels(self._device, NAMES)
         self._chunk_owner = self._up(np.repeat(np.arange(T, dtype=np.int32), np.diff(self._first)))
         self._words, self._scales = torch.zeros((2, self._chunks), dtype=torch.int32, device=self._device)
         self._found = torch.zeros(T * 16 + T * NSYM, dtype=torch.int32, device=self._device)

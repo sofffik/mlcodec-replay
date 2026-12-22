@@ -1,4 +1,4 @@
-/* Recording one AdamW step on the GPU. Compiled at run time with contraction off, so results have the bits of src_c.
+/* Recording and restoring one AdamW step on the GPU. Compiled at run time with contraction off, so results have the bits of src_c.
  * Copyright (c) 2026 Sofia Budman. PolyForm Noncommercial 1.0.0 (LICENSE.md).
  *
  * All tensors go through one launch: block or thread c works on chunk c, owner[c] is its tensor. Element-wise passes read
@@ -182,4 +182,57 @@ extern "C" __global__ void encode(const Tensor *tensors, const u32 *owner, const
         }
     }
     if (w.have) *w.to = (u32)w.acc;
+}
+
+/* One recorded step forward, in place. Tensor: g is the plain gradient for form 5 or 0, every 0: not in this step, first
+ * chunks of all tensors as in recording. in: the coded words of all tensors, ends: running sums of words, lookup: a table
+ * per tensor. The arrays of the state are padded to whole chunks. out[tensor][6]: checksums of w, m, v and of the gradient words, damaged chunks, values that
+ * are not finite. One thread per chunk. */
+#define LOOKUP ((1 << LE) + (1 << LT))
+extern "C" __global__ void restore(const Tensor *tensors, const u32 *owner, const double *scalars, const u32 *lookup, u32 chunks,
+                                   int kind, const u32 *words, const long long *ends, const u32 *in, u64 *out) {
+    u32 c = blockIdx.x * blockDim.x + threadIdx.x;
+    if (c >= chunks) return;
+    u32 id = owner[c];
+    const Tensor t = tensors[id];
+    if (!t.every) return;
+    const u32 *tab = lookup + (size_t)LOOKUP * id;
+    const int plain = t.form == 5, brief = t.form < 4, pred = t.rank != 0;
+    u64 at = (c - t.first) * CHUNK, row = 0, col = 0, a[4] = {0}, odd = 0;
+    if (pred) { row = at / t.cols; col = at % t.cols; }
+    int count = t.n - at < CHUNK ? (int)(t.n - at) : CHUNK;
+    u32 size = words[c], scales = 0, low = 0;
+    double sc[8];
+    for (int k = 0; k < 8; k++) sc[k] = scalars[t.group * 8 + k];
+    Reader r = {in + ends[c] - size, 0, (int)size, 0, 0};
+    if (size) { need(&r, 32); scales = take(&r, 32); }
+    float4 *W = (float4 *)(t.w + at), *M = (float4 *)(t.m + at), *V = (float4 *)(t.v + at);
+    for (int j = 0; j < count; j += 4) {
+        float4 w4 = W[j / 4], m4 = M[j / 4], v4 = V[j / 4];
+        float *w = &w4.x, *m = &m4.x, *v = &v4.x;
+        u32 scale = scales >> 8 * (j / PART) & 255;
+        for (int k = 0; k < 4 && j + k < count; k++) {
+            u64 i = at + j + k;
+            u32 y = plain ? t.g[i] : 0;
+            if (!plain) {
+                u32 p = pred ? guess(t, row, col) : 0;
+                y = p;
+                if (scale) {
+                    int raw;
+                    u32 z = get_value(&r, scale, &raw, pred, brief, tab);
+                    y = raw || !pred ? z : undelta(z, p);
+                }
+                if (pred && ++col == t.cols) { col = 0; row++; }
+                if (brief) low |= y;
+            }
+            update(kind, w[k], m[k], v[k], t.form == 3 ? real(y) * t.factor : real(y), sc);
+            u64 q = key(i);
+            a[0] += bits(w[k]) * q; a[1] += bits(m[k]) * q; a[2] += bits(v[k]) * q; a[3] += y * q;
+            odd += !isfinite(w[k]) || !isfinite(m[k]) || !isfinite(v[k]);
+        }
+        W[j / 4] = w4; M[j / 4] = m4; V[j / 4] = v4;
+    }
+    for (int k = 0; k < 4; k++) atomicAdd(out + 6 * id + k, a[k]);
+    if ((size && r.pos - r.have / 32 != r.end) || (low & 0xffff)) atomicAdd(out + 6 * id + 4, 1ull);
+    if (odd) atomicAdd(out + 6 * id + 5, odd);
 }

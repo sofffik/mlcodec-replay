@@ -36,3 +36,16 @@ values, so a scale covers about five rows; in full matrices it covers a part of 
 | S2 | Smaller than zstd-1 on byte planes in total | yes, for all four kinds |
 | S3 | Smaller than zstd-1 for every group of matrices | yes, except tensors below 4,096 values |
 | S4 | CPU encoding time against zstd-1 with all threads | about equal, 0.7-1.3 times |
+
+## Going back on the GPU (written 2026-12-22, before the code)
+
+Until now a CPU applied the recorded steps: 0.95 s each on the T4 machine, against 1.46 s to train the step again. The recording
+kernel already computes the same update on the GPU. New: one kernel that reads a coded gradient and applies the step.
+
+| # | Question | Expected |
+| --- | --- | --- |
+| G1 | The kernel alone: laptop RTX 4050, 32.8 M parameters; T4, 162.3 M | 3-6 ms; 40-80 ms |
+| G2 | One more step back on the T4 machine, files in RAM | 0.10-0.20 s: 5-9 times faster than the CPU, 7-14 times faster than training it again |
+| G3 | The state after every step | bit-exact, checked by the recorded checksums |
+| G4 | Mean return time with a full state every 100 steps | 10-16 s instead of 56 s |
+| G5 | Against snapshots with recomputation, repeatable training | return time equal at K of about 10-20 instead of 76; bytes unchanged |

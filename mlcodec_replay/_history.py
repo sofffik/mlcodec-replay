@@ -104,6 +104,9 @@ class Replay:
             self._rec = TorchStepRecorder(optimizer, names, level, threads)
             self._names = [(name, p) for g, group_names in zip(optimizer.param_groups, self._rec.names)
                            for name, p in zip(group_names, g["params"])]
+            devices = {p.device for _, p in self._names}
+            if len(devices) == 1 and next(iter(devices)).type == "cuda":
+                self._store.device = next(iter(devices))
         elif names is not None:
             raise ValueError("names require an optimizer")
 
@@ -544,11 +547,21 @@ class Replay:
             self.last_record_ms = dict(timer.ms, total=sum(timer.ms.values()))
         return number
 
-    def restore(self, step=None):
-        """Select a step (default tip), apply it if bound, and return its NumPy state."""
+    def restore(self, step=None, *, device=None):
+        """Select a step (default tip), apply it if bound, and return its NumPy state.
+
+        device: "cuda" lets the GPU apply the recorded steps, "cpu" the CPU. The result is the same. The default is the GPU
+        if the parameters of a bound optimizer are there. It needs video memory for a second copy of the state.
+        """
         self._require_idle()
-        with self._store.transaction() as db:
-            entry = self._store.read(db, self.name, step, self._threads)
+        usual = self._store.device
+        if device is not None:
+            self._store.device = None if str(device) == "cpu" else device
+        try:
+            with self._store.transaction() as db:
+                entry = self._store.read(db, self.name, step, self._threads)
+        finally:
+            self._store.device = usual
         return self._select(self.name, entry)
 
     @contextmanager
