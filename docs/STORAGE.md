@@ -117,7 +117,8 @@ Setting it alone still creates a v1 history.
   DEFLATE only where it saves space. Each step refers directly to its
   blocks. Readers check the index and block digests during restoration.
   Adaptive training metadata requires at least a 1.1 reader for v1
-  histories. V2 histories always require a 1.3 or newer reader.
+  histories. V2 histories require a 1.3 or newer reader, V3 histories a 1.4 or
+  newer reader.
 
 Increasing compression can increase
 CPU work or index overhead, especially for short histories and very small models.

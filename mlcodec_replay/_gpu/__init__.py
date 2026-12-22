@@ -254,35 +254,34 @@ class GpuWriter:
         was = self._form.copy()
         fresh = [i for i in wrong if was[i] == BF16]
         if fresh:
-            big = max(fresh, key=lambda i: self._n[i])
-            factor = self._find_factor(big)
-            if factor is not None and factor != 1.0:
-                self._factor = factor
-            for i in fresh:
-                self._form[i] = SCALED if factor not in (None, 1.0) else ANY
-        scaled = [i for i in wrong if was[i] == SCALED]
-        if scaled:
-            factor = self._move_factor(max(scaled, key=lambda i: self._n[i]))
+            factor = self._search(fresh)
+            self._form[fresh] = ANY if factor in (None, 1.0) else SCALED
+            self._factor = factor or self._factor
+        # A tensor that does not follow the factor either needs another power of two, seen in its smallest values, or it
+        # was never bfloat16: summed rows of an embedding, the scales of a normalization.
+        for i in sorted((i for i in wrong if was[i] == SCALED), key=lambda i: -self._n[i]):
+            factor = self._move_factor(i)
             if factor is not None and factor != self._factor:
                 self._factor = factor
-            else:
-                self._form[scaled] = ANY
-        for i in wrong:
-            self._clipped[i] |= self._form[i] == SCALED
+                break
+            self._form[i] = ANY
+
+    def _search(self, tensors):
+        """The first factor that one of the largest tensors shows, or None. A single one may be no product at all."""
+        for i in sorted(tensors, key=lambda i: -self._n[i])[:8]:
+            factor = self._find_factor(i)
+            if factor is not None:
+                return factor
+        return None
 
     def _follow_clipping(self, active):
         """The factor of clipping is new in every step, and 1 when the norm is small."""
         seen = [i for i in active if self._clipped[i]]
         if not seen:
             return
-        factor = self._find_factor(max(seen, key=lambda i: self._n[i]))
-        if factor is None:
-            self._form[seen] = ANY
-        elif factor == 1.0:
-            self._form[seen] = BF16
-        else:
-            self._factor = factor
-            self._form[seen] = SCALED
+        factor = self._search(seen)
+        self._form[seen] = ANY if factor is None else BF16 if factor == 1.0 else SCALED
+        self._factor = factor or self._factor
 
     # ---- common vectors of matrices
 
@@ -414,7 +413,7 @@ class GpuWriter:
             self._table = torch.zeros((T, NSYM), dtype=torch.int32, device=self._device)
         self._follow_clipping(active)
         vectors = self._vectors(active) if self._planned else {}
-        for _ in range(8):
+        for _ in range(16):
             forms = self._form.copy()
             ids, sums, hist, ends, total = self._scan(table, vectors, active, sc)
             wrong = [i for i in active if sums[i, 7]]
@@ -436,6 +435,7 @@ class GpuWriter:
             fresh = False
         else:
             raise RuntimeError("Replay could not settle on a form of these gradients")
+        self._clipped |= self._form == SCALED        # only what the whole tensor confirmed
         now = digest_of(self._step, self._settings, self._list(sums[:, :3], self._counts))
         if now != self._digest:
             raise RuntimeError("unrecorded tensor changes: restore() before recording")

@@ -1,4 +1,4 @@
-# Replay Studio 1.3
+# Replay Studio
 
 The Russian-language dashboard works with existing Replay histories. The local
 server and the HTML report use the same controls for browsing branches, metrics,

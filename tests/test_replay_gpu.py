@@ -81,9 +81,13 @@ def test_steps_are_exact_and_coded_on_the_gpu(tmp_path, mode):
     with run.gpu_writer() as writer:
         for i in range(8):
             backward(model, opt, i, mode)
+            if i == 6:                                 # settled: one pass over the state is enough
+                launch, seen = writer._kernels, []
+                writer._kernels = lambda name, *a, **k: (seen.append(name), launch(name, *a, **k))
             assert writer.record(metrics={"i": i}) == i + 1
             want[i + 1] = bits(model, opt)
         assert writer.fast and writer._misses == 0
+        assert seen == ["scan", "encode", "sums"] * 2
     reader = check(tmp_path, want)
     assert reader.metrics(3) == {"i": 2}
     files = [f for f in sorted(reader._store.objects.glob("*.mlrs"))]

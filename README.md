@@ -1,10 +1,12 @@
-# MLCodec Replay 1.3.0 — Time Travel for Neural Networks
+# MLCodec Replay 1.4.0
 
-Record each PyTorch optimizer update and revisit its exact FP32 weights and
-optimizer tensors. Between full checkpoints, Replay saves each gradient
-and predicts the optimizer update in C. It checks the prediction against
-the actual output and stores the information needed to recover every bit,
-including rounding differences.
+A lossless history of every optimizer step. Replay stores the gradient of each step in compressed form and recomputes the
+optimizer update in C on the way back. If the update of your PyTorch version differs from the recipe in any bit, it stores
+what is needed to get that bit back. So any recorded step returns exactly: weights, AdamW moments and counters.
+
+**Use it when a step cannot be computed again**: the data stream is gone, the kernels are not repeatable, or the reader has
+no GPU, no model code or no data. **If your training is bitwise repeatable, a snapshot every 10 to 70 steps plus
+recomputation is cheaper** in storage, added time and time to return. [Full cost](docs/COST.md) has the table.
 
 | When you need to… | Start here |
 | --- | --- |
@@ -14,55 +16,29 @@ including rounding differences.
 | Test a different learning rate on one gradient | [Preview the update](#try-another-learning-rate-without-a-second-backward-pass) with `what_if()`. |
 | Choose optimizer settings on a validation set | [Run a grid search](#compare-training-branches) from the same saved step and select a winning branch. |
 
-## Adaptive compression in 1.3.0
+## The compact level and recording from the GPU
 
-Choose **`level="adaptive"`** when creating a new history to let Replay
-select an encoding for each gradient, weight and optimizer buffer at each
-step. This can help when only a few embedding rows receive gradients or
-when the CPU predictor reproduces an entire AdamW moment exactly.
-Replay preserves the gradients your optimizer used, including small values.
-
-Try this after [installation](#install) in a fresh directory. PyTorch's
-default embedding gradient is a dense tensor with zeros in unused rows.
+`level="adaptive"` is the compact form and the only one that can be written from the GPU.
 
 ```python
-import torch
-from mlcodec_replay import Replay
-
-torch.manual_seed(7)
-model = torch.nn.Embedding(1024, 32)
-opt = torch.optim.AdamW(model.parameters(), lr=0.001)
-run = Replay.create("embeddings", opt, model.named_parameters(), level="adaptive")
-loss = model(torch.tensor([3, 7, 3, 51])).square().mean()
-loss.backward()
-run.record(metrics={"loss": loss.item()}, profile=True)  # calls opt.step() once
-print(run.last_record_ms["encode"], run.storage()["disk_bytes"])
-
-restored = torch.nn.Embedding(1024, 32)
-opt2 = torch.optim.AdamW(restored.parameters())
-resumed = Replay.resume("embeddings", opt2, restored.named_parameters())
-assert resumed.compression_level == "adaptive" and resumed.step == 1
-assert torch.equal(restored.weight, model.weight)
+run = Replay.create("run", opt, model.named_parameters(), level="adaptive")   # opt = AdamW(..., fused=True)
+with run.gpu_writer() as writer:
+    for batch in batches:
+        loss(batch).backward()
+        writer.record()            # in place of opt.step()
 ```
 
-Adaptive compression creates a **v2 history requiring Replay 1.3 or newer**.
-The default `level="balanced"` keeps the v1 format.
-When opening or resuming a history, omit `level` to inherit its format.
-The separate `adaptive=True` option introduced in 1.1 controls storage of
-checkpoints, duplicate files and training state. It can be combined with
-either format. See [storage settings](docs/STORAGE.md#writer-compression-level).
+The GPU codes the gradient and checks by checksums that the recorded recipe gives the same state as PyTorch did. Only the
+coded gradient is copied to the host. The files are ordinary steps that any CPU restores. The first step of a new optimizer
+takes the slower CPU path. If your PyTorch version computes AdamW in a way Replay does not know, the affected steps are
+stored as full states, and after two of them the writer warns and continues on the CPU path. `gpu_writer()` needs all
+parameters on one CUDA device. Up to `max_pending` accepted steps are lost if the process dies.
 
-Small tensors and dense updates can take more space or time with v2.
-[Compare both levels](#compare-compression-levels) on the same training
-updates before choosing one for a long run.
+A new `level="adaptive"` history needs Replay 1.4 or newer. Histories of all earlier versions can be read and continued.
+The default `level="balanced"` keeps the format of 1.0.
 
-In [CPU tests with AdamW](checks/README.md#adaptive-compression-in-13),
-the 1.3 adaptive encoder used 3.309 bytes per parameter per update on
-dense FP32 gradients with fused AdamW, down from 3.636 in 1.2 balanced.
-With BF16 autocast the figures were 1.341 and 1.616 respectively.
-These figures measure step files only. A separate 10.5M-parameter
-transformer history, including the initial checkpoint and the index,
-shrank by 2.75%. Timings varied across runs. All measurements were on CPU.
+The compact level uses two properties of real gradients, without loss: rows that are nearly multiples of a few common vectors
+(the output table of a language model), and the common factor that gradient clipping multiplies into every value.
 
 ### Recording options from 1.2
 
