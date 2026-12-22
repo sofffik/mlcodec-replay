@@ -569,16 +569,11 @@ class Replay:
         """
         self._require_idle()
         usual = self._store.device
-        if device is not None and str(device) != "cpu":
-            import torch
-            try:
-                known = torch.device(device).type == "cuda"
-            except (RuntimeError, TypeError):
-                known = False
-            if not known:
-                raise ValueError("device must be a CUDA device or \"cpu\", not %r" % (device,))
         if device is not None:
-            self._store.device = None if str(device) == "cpu" else device
+            kind = "cuda" if type(device) is int else str(device).split(":")[0]
+            if kind not in ("cuda", "cpu"):
+                raise ValueError("device must be a CUDA device or \"cpu\", not %r" % (device,))
+            self._store.device = device if kind == "cuda" else None
         try:
             with self._store.transaction() as db:
                 entry = self._store.read(db, self.name, step, self._threads)

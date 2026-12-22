@@ -4,7 +4,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 [Semantic Versioning](https://semver.org/). Versions up to 1.3 were developed inside the
 [mlcodec](https://github.com/sofffik/mlcodec) repository.
 
-## [1.4.0] - not released yet
+## [1.4.0] - 2026-12-22
 
 ### Added
 
@@ -12,6 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - `restore()`, `verify()` and `resume()` decode and apply steps on the GPU when the optimizer is there. `restore(device=...)` chooses.
 - `gpu_writer(gradient=False)` and `Replay.recompute()`: store only checksums, then train again and compare every step.
 - A new gradient stream: one scale for every 256 values, common vectors of matrix rows, the factor of gradient clipping.
+- `mlcodec_replay.__version__`.
 - Recipes for `AdamW(fused=True)` on CUDA. If the installed PyTorch computes otherwise, steps are stored in full, with a warning.
 
 ### Changed
@@ -43,7 +44,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - `TrainingState`, `verify()`, `resume()`, `optimize()`, HTML reports, local interface and the `mlcodec-replay` command.
 - The step format `MLRSTEP1` is frozen: later versions read it.
 
-[1.4.0]: https://github.com/sofffik/mlcodec-replay
+[1.4.0]: https://github.com/sofffik/mlcodec-replay/releases/tag/v1.4.0
 [1.3.0]: https://github.com/sofffik/mlcodec/commit/df14ad3
 [1.2.0]: https://github.com/sofffik/mlcodec/commit/c1fcca2
 [1.1.0]: https://github.com/sofffik/mlcodec/commit/770f179

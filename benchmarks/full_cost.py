@@ -7,6 +7,8 @@ the run of commit 47fc3ea with recording and return on the GPU. The delta is XOR
 the preceding state on the GPU and nvCOMP ANS (6.893 bytes per parameter, 104 ms to encode, 22 ms to decode). Its times are
 a sum of measured parts with 86 ms for the copy over the bus, not a measured training loop, and it keeps a second copy of
 the state in video memory.
+The time to save a full state (2352 ms) and to load one for recomputation (1.3 s) are from prototype/full_t4.log. Saving was not timed
+together with gpu_writer().
 Return time is the mean over all steps between two full states, with the state loaded from a RAM disk. Recomputation
 gives the exact step only if the data, the code, the same GPU type and repeatable kernels are available.
 """

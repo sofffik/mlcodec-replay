@@ -2,6 +2,8 @@
 import contextlib
 import hashlib
 import json
+from pathlib import Path
+import re
 import struct
 import warnings
 
@@ -34,9 +36,6 @@ def setup(tmp_path, **options):
     torch.manual_seed(0)
     model = Net().cuda()
     opt = torch.optim.AdamW(model.parameters(), lr=1e-3, fused=True)
-    # A parameter that never gets a gradient has no moments, so give it some once.
-    for p in model.idle.parameters():
-        opt.state[p] = dict(step=torch.zeros((), device="cuda"), exp_avg=torch.zeros_like(p), exp_avg_sq=torch.zeros_like(p))
     run = R.Replay.create(tmp_path / "run", opt, model.named_parameters(), level="adaptive", **options)
     return model, opt, run
 
@@ -59,13 +58,14 @@ def backward(model, opt, seed, mode="bf16"):
 def bits(model, opt):
     out = {}
     for name, p in model.named_parameters():
-        s = opt.state[p]
-        out[name] = [t.detach().cpu().numpy().tobytes() for t in (p, s["exp_avg"], s["exp_avg_sq"], s["step"])]
+        s = opt.state.get(p) or {"step": torch.zeros(1)}          # a parameter without updates has no moments
+        out[name] = {k: t.detach().cpu().numpy().tobytes() for k, t in
+                     (("w", p), ("m", s.get("exp_avg")), ("v", s.get("exp_avg_sq")), ("step", s["step"])) if t is not None}
     return out
 
 
 def same(state, want):
-    return all([state[n][k].tobytes() for k in ("w", "m", "v", "step")] == x for n, x in want.items())
+    return {n: {k: a.tobytes() for k, a in parts.items()} for n, parts in state.items()} == want
 
 
 def check(tmp_path, want):
@@ -363,6 +363,93 @@ def test_the_first_value_that_is_not_finite_has_the_same_name(tmp_path):
     reports = [run.verify()]
     run._store.device = None
     assert reports[0] == run.verify() and "non-finite" in reports[0][1]["reason"]
+
+
+@pytest.mark.parametrize("light", [False, True])
+def test_frozen_parameters_stay_on_the_fast_path(tmp_path, light):
+    """A frozen layer inside the optimizer, thawed in step 6: only the first steps of a parameter take the CPU path."""
+    torch.manual_seed(0)
+    model = Net().cuda()
+    model.a.requires_grad_(False)
+    opt = torch.optim.AdamW(model.parameters(), lr=1e-3, fused=True)
+    run = R.Replay.create(tmp_path / "run", opt, model.named_parameters(), level="adaptive", checkpoint_interval=0)
+    want, slow = {}, []
+
+    def train(number):
+        model.a.requires_grad_(number >= 6)
+        backward(model, opt, number)
+    with run.gpu_writer(gradient=not light) as writer:
+        real = writer._record_on_cpu
+        writer._record_on_cpu = lambda *a: slow.append(writer.step + 1) or real(*a)
+        for number in range(1, 11):
+            train(number)
+            assert writer.record() == number
+            want[number] = bits(model, opt)
+    assert slow == [1, 6]
+    assert not opt.state.get(model.idle.weight)                  # looking at the state must not create one
+    for number in (3, 5, 8, 10):
+        if light:
+            run.recompute(number, train_step=train)
+        else:
+            run.restore(number, device="cuda" if number % 2 else "cpu")
+        assert bits(model, opt) == want[number]
+    if not light:
+        reports = [run.verify()]
+        run._store.device = None
+        assert reports[0] == run.verify() and all(x["valid"] for x in reports[0])
+
+
+def test_a_writer_that_stays_slow_says_why(tmp_path):
+    model, opt, run = setup(tmp_path)
+    with run.gpu_writer() as writer:
+        writer._waits_for = lambda: "a test"
+        with pytest.warns(RuntimeWarning, match="slower CPU path.*a test") as seen:
+            for i in range(8):
+                backward(model, opt, i)
+                writer.record()
+    assert len(seen) == 1
+
+
+def test_documented_examples(tmp_path, monkeypatch):
+    """Both examples of docs/recording.md that need a GPU train like the usual loop, and can go back."""
+    page = (Path(__file__).resolve().parents[1] / "docs" / "recording.md").read_text(encoding="utf-8")
+    examples = re.findall(r"^```python\n(.*?)^```", page, re.S | re.M)[:2]
+    data = [torch.randn(16, 40, generator=torch.Generator().manual_seed(i)).cuda() for i in range(40)]
+
+    def new():
+        torch.manual_seed(0)
+        model = torch.nn.Sequential(torch.nn.Linear(40, 300), torch.nn.ReLU(), torch.nn.Linear(300, 40)).cuda()
+        return model, torch.optim.AdamW(model.parameters(), fused=True)
+    want = []
+    model, opt = new()
+    for x in data:
+        opt.zero_grad()
+        (model(x) - x).square().mean().backward()
+        opt.step()
+        want.append(bits(model, opt))
+    for i, code in enumerate(examples):
+        (tmp_path / str(i)).mkdir()
+        monkeypatch.chdir(tmp_path / str(i))
+        model, opt = new()
+        names = dict(model=model, opt=opt, batches=data, loss=lambda x: (model(x) - x).square().mean(), Replay=R.Replay,
+                     TrainingState=R.TrainingState)
+        exec(code, names)
+        if i == 0:
+            assert bits(model, opt) == want[-1]
+            names["run"].restore(35)
+        assert bits(model, opt) == want[34]
+
+
+def test_an_infinite_momentum_is_reported_on_both_paths(tmp_path):
+    p = torch.nn.Parameter(torch.ones(50, device="cuda"))
+    opt = torch.optim.SGD([p], lr=1e-3, momentum=.9)
+    opt.state[p]["momentum_buffer"] = torch.full((50,), float("inf"), device="cuda")
+    run = R.Replay.create(tmp_path / "run", opt, level="adaptive", checkpoint_interval=0)
+    p.grad = torch.ones_like(p)
+    run.record()
+    reports = [run.verify()]
+    run._store.device = None
+    assert reports[0] == run.verify() and "buf" in reports[0][0]["reason"]
 
 
 def test_refuses_empty_parameters_and_unknown_devices(tmp_path):

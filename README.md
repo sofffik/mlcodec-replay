@@ -34,8 +34,13 @@ cd mlcodec-replay
 python -m pip install ".[torch]"
 ```
 
-The build needs a C compiler: Clang or GCC. On Windows it downloads Zig by itself, which can take several minutes. x86-64
-processors need FMA. To read histories without PyTorch, use `python -m pip install .`
+The build needs a C compiler: Clang or GCC. On 64-bit Windows a ready package needs none:
+
+```bash
+python -m pip install https://github.com/sofffik/mlcodec-replay/releases/download/v1.4.0/mlcodec_replay-1.4.0-py3-none-win_amd64.whl
+```
+
+x86-64 processors need FMA. To read histories without PyTorch, use `python -m pip install .`
 
 ## Quick start
 
@@ -78,8 +83,10 @@ Pythia-160m (162 million parameters), real text, one T4 GPU. Every restored step
 | Four BF16 batches added up | **1.43** | 1.55 | 12 |
 | FP32 | **2.44** | 2.55 | 12 |
 
-Bytes per parameter and step. A step file is about 2 % larger than its gradient. Recording from the GPU added 5-6 % to a BF16 step and
-10 % to an FP32 step. Going back takes 0.13 s for each step, training it again 1.47 s. [Results](docs/results.md) has the method, the raw logs, the losses and the limits.
+Bytes per parameter and step. A step file is about 2 % larger than its gradient. With clipping, pcodec needs 1.29 bytes.
+
+Recording from the GPU added 5-6 % to a BF16 step (three blocks of 10 steps) and 10 % to an FP32 step (one block). To go back, Replay loads a
+full state, about 3 s here, and then needs 0.13 s for each step. Training a step again takes 1.47 s. [Results](docs/results.md) has the method, the raw logs, the losses and the limits.
 
 ## When to use it, and when not
 
@@ -87,7 +94,7 @@ Bytes per parameter and step. A step file is about 2 % larger than its gradient.
 | --- | --- |
 | A step cannot be computed again: the data stream is gone, or the same code gives other bits | **Replay** |
 | Someone must read every step without a GPU, the model code or the data | **Replay** |
-| Training repeats bit for bit and storage matters most | A full copy every 11 steps or less often, plus recomputation, is cheaper. Replay can [check that recomputation](docs/recording.md#steps-without-gradient) |
+| Training repeats bit for bit and storage matters most | A full copy every 12 steps or less often, plus recomputation, is cheaper. Replay can [check that recomputation](docs/recording.md#steps-without-gradient) |
 | Only the final model matters | Ordinary checkpoints |
 
 ### Limits

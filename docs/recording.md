@@ -18,25 +18,30 @@
 run = Replay.create("run", opt, model.named_parameters(), level="adaptive")   # opt = AdamW(..., fused=True)
 with run.gpu_writer() as writer:
     for batch in batches:
+        opt.zero_grad()
         loss(batch).backward()
         writer.record()            # in place of opt.step()
 ```
 
 The GPU codes the gradient and checks by 64-bit checksums that the recorded recipe gives the same state as PyTorch did. In a
 settled run little more than the coded gradient is copied to the host. The second step also copies samples of the gradient,
-and clipping needs a small sample in every step. The files are ordinary steps that any CPU restores. The first step of a new optimizer
-takes the slower CPU path. If your PyTorch version computes AdamW in a way Replay does not know, the affected steps are
-stored as full states, and after two of them the writer warns and continues on the CPU path. `gpu_writer()` needs all
-parameters on one CUDA device. Up to `max_pending` accepted steps are lost if the process dies.
+and clipping needs a small sample in every step. The files are ordinary steps that any CPU restores. The first update
+of a parameter takes the slower CPU path: the first step of a new optimizer, and later the step in which a frozen layer is trained
+for the first time. Parameters that stay frozen do not need it. If a writer keeps using the CPU path, it warns and names the reason.
+
+If your PyTorch version computes AdamW in a way Replay does not know, the affected steps are stored as full states, and after two of
+them the writer warns and continues on the CPU path. `gpu_writer()` needs all parameters on one CUDA device. Up to `max_pending` accepted steps are lost if the process dies.
 
 ## Steps without gradient
 
 If the same batch on the same machine gives the same bits again, the gradient need not be stored:
 
 ```python
-run = Replay.create("run", opt, names, level="adaptive", checkpoint_interval=20, training=TrainingState(model))
+run = Replay.create("run", opt, model.named_parameters(), level="adaptive", checkpoint_interval=20,
+                    training=TrainingState(model))
 with run.gpu_writer(gradient=False) as writer:
     for number, batch in enumerate(batches, 1):
+        opt.zero_grad()
         loss(batch).backward()
         writer.record()                                      # checksums only, some kilobytes
 

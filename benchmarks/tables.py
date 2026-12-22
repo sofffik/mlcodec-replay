@@ -216,6 +216,8 @@ def kind2(records):
             for block in run["blocks"]:
                 plain = block.get("plain_ms")
                 plain = float(plain) if is_num(plain) else None
+                if plain is not None and is_num(block.get("plain_after_ms")):
+                    plain = (plain + float(block["plain_after_ms"])) / 2      # the percentage is taken the same way
                 if plain is not None:
                     plains.append(plain)
                 recorded = block.get("recorded_ms")

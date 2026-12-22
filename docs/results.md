@@ -9,9 +9,9 @@ Measured on 2026-12-22.
 | Are restored steps exact? | Yes, all of them, bit for bit |
 | Size of a step | 0.92 bytes per parameter with BF16 training, 2.44 with FP32. A full copy has 12 |
 | Against zstd on the same gradients | 5-11 % smaller, 55 % with gradient clipping |
-| Added time, recording from the GPU | 5-6 % with BF16, 10 % with FP32. The goal was at most 10 % |
-| One step back | 0.13 s on the GPU, 0.79 s on the CPU. Training it again takes 1.47 s |
-| Where it loses | Coding on the CPU is about 4 times slower than zstd-1 |
+| Added time, recording from the GPU | 5-6 % with BF16 (three blocks of 10 steps), 10 % with FP32 (one block). The goal was at most 10 % |
+| Going back | Loading a full state, about 3 s, and then 0.13 s per step on the GPU or 0.79 s on the CPU. Training a step again takes 1.47 s |
+| Where it loses | Coding on the CPU is 4-6 times slower than zstd-1 |
 | When something else is better | If training repeats exactly, snapshots with recomputation are cheaper, see [section 7](#7-full-cost-against-snapshots-with-recomputation) |
 
 ## Setup
@@ -21,8 +21,8 @@ WikiText-2 with 8 x 512 tokens, `AdamW(fused=True)`, FP32 weights, BF16 autocast
 1.95 GB, 12 bytes per parameter. Files go to a RAM disk unless stated otherwise. One GPU type, one model and one data set:
 other models and cards will give other numbers.
 
-Raw records and scripts of sections 1-4: `benchmarks/gpu` on the branch `feature/standalone-replay` of the mlcodec repository.
-Expected results were written before each run, section 5 compares them.
+Raw records, scripts and expectations: [sections 1, 2 and 4](../benchmarks/prototype), [sections 5 and 6](../benchmarks/results). The scripts of the first group
+belong to version 1.3 inside mlcodec and do not run here. Expected results were written before each run, section 5 compares them.
 
 ## 1. Before 1.4: what version 1.3 cost on this card
 
@@ -98,7 +98,8 @@ PyTorch gave repeatable results here without any deterministic mode. That is a f
 
 ## 5. The coder and the GPU writer of 1.4
 
-Same card and model, commit d846e6c, [raw log](../benchmarks/results/recording_t4_d846e6c.log). All restored steps were exact.
+Same card and model, [raw log](../benchmarks/results/recording_t4_d846e6c.log) of commit 5a6cd08, which was d846e6c before publication. All restored steps
+were exact. The gradients are not those of section 2, so the last digits differ.
 
 Bytes per parameter for the gradients alone:
 
@@ -106,9 +107,12 @@ Bytes per parameter for the gradients alone:
 | --- | ---: | ---: | ---: | ---: |
 | Replay 1.4 | 0.920 | 0.920 | 1.434 | 2.436 |
 | zstd-1 on byte planes | 1.032 | 2.054 | 1.547 | 2.554 |
-| Smaller by | 10.8 % | 55.2 % | 7.3 % | 4.6 % |
+| pcodec, the better of two modes | 1.101 | 1.292 | 1.731 | 2.622 |
+| Smaller than zstd-1 by | 10.8 % | 55.2 % | 7.3 % | 4.6 % |
+| Smaller than the best other method by | 10.8 % | 28.8 % | 7.3 % | 4.6 % |
 
-Only the bias vectors, a tiny part of the model, are still smaller with zstd.
+pcodec finds the clipping factor too, which zstd cannot. It took 5-13 s per step on the CPU. Only the bias vectors and the weights of the
+normalization layers, a tiny part of the model, are still smaller with zstd.
 
 Added time of `gpu_writer()`, against plain training in the same process. Each number is a block of 10 steps. The second run
 ([raw log](../benchmarks/results/recording_t4_47fc3ea.log), commit 47fc3ea) has a new kernel that writes the bits, and compares each
@@ -125,17 +129,19 @@ block with plain training before and after it.
 | No recording, for comparison | - | 2.1, -2.3, 1.0 % | - |
 | BF16, background writer on the CPU | RAM disk | 279 % | - |
 
-**The goal of at most 10 % is met for BF16. FP32 is at the limit, measured in one block only.** Extra video memory was 2.6 MB. Time of the
+**The goal of at most 10 % is met for BF16. FP32 is at the limit, measured in one block only.** Clipping and added batches were not timed
+with the new kernel. Extra video memory was 2.6 MB. Time of the
 parts on the GPU:
 
 | Part | BF16, first run | BF16, second run | FP32, first run | FP32, second run |
 | --- | ---: | ---: | ---: | ---: |
-| Look at the gradient | 27.6 ms | 24.7 ms | - | 29.3 ms |
+| Look at the gradient | 27.6 ms | 24.7 ms | 29.4 ms | 29.3 ms |
 | Write the bits | 50.4 ms | 8.8 ms | 110 ms | 12.4 ms |
-| Checksums | 7.2 ms | 7.2 ms | - | 7.2 ms |
+| Checksums | 7.2 ms | 7.2 ms | 7.2 ms | 7.2 ms |
 
-**Coding on the CPU is slower than zstd.** One step took 4.2-4.9 s in the first run and 3.5-3.9 s in the second, zstd-1 0.75-0.94 s. This
-concerns `record()` and `async_writer()`. `gpu_writer()` does not use it after the first step.
+**Coding on the CPU is slower than zstd.** One step took 4.2-4.9 s in the first run and 3.5-4.0 s in the second, zstd-1 0.75-0.94 s in the first.
+More than half of the time in the first run went into the choice of common vectors. This concerns `record()` and `async_writer()`. `gpu_writer()` uses
+this path only for the first update of a parameter and for a PyTorch version it does not know.
 
 Going back, files on a RAM disk, all states exact:
 
@@ -155,13 +161,24 @@ Training one step again took 1.47 s. `recompute()` over 24 steps without gradien
 | | Expected | Measured | |
 | --- | ---: | ---: | --- |
 | BF16 gradient, bytes per parameter | 0.86-0.90 | 0.92 | worse |
+| 4 batches added, FP32, bytes per parameter | 1.45-1.52, 2.38-2.43 | 1.43, 2.44 | better, slightly worse |
+| Smaller than zstd-1 for every group of matrices | yes | yes | as expected |
+| Noise between plain blocks | within 1.5 % | up to 2.3 % | worse |
+| Added time, BF16, first run | 4-8 % | 2.9-12.4 % | worse |
+| Added time, BF16, disk against RAM disk, first run | 1-3 points more | not more | no difference seen |
+| Three kernels together, BF16, first run | 25-50 ms | 85 ms | wrong |
+| Extra video memory | below 300 MB | 2.6 MB | better |
 | Write the bits, BF16 and FP32, new kernel | 8-16, 12-25 ms | 8.8, 12.4 ms | as expected |
 | Added time, BF16 | 4-7 % | 4.6-6.0 % | as expected |
 | Added time, FP32 | 6-10 % | 10.2 % | slightly worse |
 | Added time, steps without gradient | below 2 % | 0 % within the noise | as expected |
 | One more step back on the GPU | 0.10-0.20 s | 0.13 s | as expected |
 | Mean return with a full state every 100 steps | 10-16 s | 9.5 s | slightly better |
-| Coding on the CPU, BF16 | 1.2-2.0 s | 3.5 s | wrong |
+| Coding on the CPU against zstd-1, first run | 0.7-1.3 times | 4.7-5.8 times | wrong |
+| Coding on the CPU, BF16, second run | 1.2-2.0 s | 3.5 s | wrong |
+| Another attention kernel gives other bits | yes | no, the same bits | wrong |
+| The batch in two parts, another token, the CPU give other bits | yes | yes | as expected |
+| Snapshots win in size, added time and return at once | K from 12 to 70 | K of 11 or 12 | right for the CPU return of 1.3 only |
 
 ## 6. Can the step be computed again instead?
 
@@ -176,13 +193,14 @@ Pythia-160m, BF16, recording and return on the GPU. Return is the mean time to r
 
 | Way | MB per step | GB per 1000 steps | Added time | Mean return |
 | --- | ---: | ---: | ---: | ---: |
-| Replay, full state every 100 steps | 170 | 170 | 7.0 % | 9.5 s |
+| Replay, full state every 100 steps | 170 | 170 | 7.0 % (partly estimated) | 9.5 s |
 | Snapshot every 10 steps, recompute | 195 | 195 | 3.1 % | 7.9 s |
 | Snapshot every 20 steps, recompute | 97 | 97 | 1.6 % | 15.3 s |
 | Snapshot every 100 steps, recompute | 19 | 19 | 0.3 % | 74.1 s |
 | XOR delta of every step (times estimated) | 1138 | 1138 | 13.4 % | 6.7 s |
 
-The added time of Replay includes the full state, which it writes while training waits. The snapshots are counted with a background copy.
+The added time of Replay is the measured 5.3 % for a step plus an estimate for the full state, which it writes while training waits: the 2.35 s of
+`torch.save` in section 1, divided by 100. The snapshots are counted with a background copy.
 
 **If training repeats exactly, snapshots are the better choice.** With a snapshot every 11 or 12 steps they need as many bytes as Replay, return
 as fast and slow the training less. Rarer snapshots take less space but return more slowly: from one every 13 steps on, Replay returns faster.

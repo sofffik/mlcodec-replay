@@ -48,15 +48,35 @@ def _flat(t, p, what):
     return t.data_ptr()
 
 
-def sums_list(names, sizes, sums, counts):
+def _idle(opt, p):
+    """Whether this parameter has never been updated, a frozen one for example. It has no moments then."""
+    return not opt.state.get(p)
+
+
+def sums_list(names, sizes, sums, counts, idle):
+    """idle[i]: tensor i has no moments, and its state is only the weights and a counter of zero."""
     out = []
     for i in sorted(range(len(names)), key=names.__getitem__):
         w, m, v = (int(x) for x in sums[i])
         count = _stream.checksum(np.array([counts[i]], np.float32).view(np.uint32), 1)
         shape = (sizes[i],)
-        out += [[names[i], "m", shape, "<f4", m], [names[i], "step", (1,), "<f4", count],
-                [names[i], "v", shape, "<f4", v], [names[i], "w", shape, "<f4", w]]
+        step = [names[i], "step", (1,), "<f4", count]
+        out += [step] if idle[i] else [[names[i], "m", shape, "<f4", m], step, [names[i], "v", shape, "<f4", v]]
+        out.append([names[i], "w", shape, "<f4", w])
     return out
+
+
+def _point(table, names, params, opt, idle):
+    """Fill in where the state is now. The kernels read three arrays, so a tensor without moments gives its weights again."""
+    for i, p in enumerate(params):
+        table[i]["w"] = table[i]["m"] = table[i]["v"] = _flat(p, p, names[i])
+        if not idle[i]:
+            table[i]["m"], table[i]["v"] = (_flat(opt.state[p][k], p, names[i]) for k in ("exp_avg", "exp_avg_sq"))
+
+
+def _counters(params, opt, idle):
+    none = torch.zeros((), device=params[0].device)
+    return torch.stack([none if off else opt.state[p]["step"].float().reshape(()) for p, off in zip(params, idle)])
 
 
 def live_sums(names, params, opt):
@@ -66,16 +86,15 @@ def live_sums(names, params, opt):
     chunks, device, T = int(first[-1]), params[0].device, len(params)
     table = np.zeros(T, TENSOR)
     table["n"], table["first"] = sizes, first[:-1]
-    for i, p in enumerate(params):
-        s = opt.state[p]
-        table[i]["w"], table[i]["m"], table[i]["v"] = (_flat(t, p, names[i]) for t in (p, s["exp_avg"], s["exp_avg_sq"]))
+    idle = [_idle(opt, p) for p in params]
+    _point(table, names, params, opt, idle)
     with torch.no_grad(), torch.cuda.device(device):
         up = lambda a: torch.from_numpy(a).to(device)
         out = torch.zeros(T * 3, dtype=torch.int64, device=device)
         kernels(device, NAMES)("sums", -(-chunks // SPAN), up(table.view(np.uint8)),
                                up(np.repeat(np.arange(T, dtype=np.int32), np.diff(first))), chunks, out)
-        counts = [int(x) for x in torch.stack([opt.state[p]["step"].float().reshape(()) for p in params]).cpu()]
-        return sums_list(names, sizes, out.cpu().numpy().view(np.uint64).reshape(T, 3), counts)
+        counts = [int(x) for x in _counters(params, opt, idle).cpu()]
+        return sums_list(names, sizes, out.cpu().numpy().view(np.uint64).reshape(T, 3), counts, idle)
 
 
 def supported(run):
@@ -118,7 +137,8 @@ class GpuWriter:
         self._lens = self._table = None
         self._counts = None                          # Adam counters on the host
         self._planned = False
-        self._misses, self._plain = 0, False
+        self._idle = None                            # which tensors have no moments
+        self._misses, self._plain, self._slow = 0, False, 0
         self._last = None                            # the latest job, until its update is confirmed
         self._step = self._committed = run.step
         self._digest, self._settings = parent["digest"], parent["settings"]
@@ -215,11 +235,24 @@ class GpuWriter:
         run._select(run.name, entry)
 
     def _ready(self):
-        """The recipe is chosen and every parameter has its moments. The first step of a run goes through the CPU."""
-        states = [self._opt.state.get(p, {}) for p in self._params]
-        return len(self._run._rec.candidates) == 1 and all({"step", "exp_avg", "exp_avg_sq"} <= s.keys() for s in states)
+        """The recipe is chosen, and no parameter gets its first update. Such steps, the first of a run too, take the CPU path."""
+        return self._waits_for() is None
+
+    def _waits_for(self):
+        """The reason why the next step cannot be recorded from the GPU, or None."""
+        if len(self._run._rec.candidates) != 1:
+            return "the recipe of the optimizer is not certain yet"
+        for name, p in zip(self._names, self._params):
+            state = self._opt.state.get(p) or {}
+            if not {"step", "exp_avg", "exp_avg_sq"} <= state.keys() and (state or p.grad is not None):
+                return "parameter %s gets its first update" % name
+        return None
 
     def _record_on_cpu(self, metrics, after_step):
+        self._slow += not self._plain
+        if self._slow == 5:
+            warnings.warn("Replay: five steps of this writer took the slower CPU path. The reason for the last one: %s."
+                          % self._waits_for(), RuntimeWarning, stacklevel=3)
         self.flush()
         run = self._run
         number = run._record(None, metrics, after_step)
@@ -227,7 +260,7 @@ class GpuWriter:
         if not self._plain:
             run._cache = None                        # frees a full copy of the state
         self._step = self._committed = number
-        self._counts = self._chain = None
+        self._counts = self._chain = self._idle = None
         return number
 
     def _up(self, a):
@@ -445,16 +478,13 @@ class GpuWriter:
         self._table = self._up(table.view(np.int32))
 
     def _point(self, table):
-        """Fill in where the state is now."""
-        for i, p in enumerate(self._params):
-            s = self._opt.state[p]
-            table[i]["w"] = _flat(p, p, self._names[i])
-            table[i]["m"], table[i]["v"] = (_flat(s[k], p, self._names[i]) for k in ("exp_avg", "exp_avg_sq"))
+        _point(table, self._names, self._params, self._opt, self._idle)
 
     def _start(self):
         """The parameters with a gradient, and the table of all tensors."""
         if self._counts is None:
-            self._counts = [int(x) for x in torch.stack([self._opt.state[p]["step"].float() for p in self._params]).cpu()]
+            self._idle = [_idle(self._opt, p) for p in self._params]
+            self._counts = [int(x) for x in _counters(self._params, self._opt, self._idle).cpu()]
         active = [i for i, p in enumerate(self._params) if p.grad is not None and p.numel()]
         if not active:
             raise RuntimeError("record() needs gradients: call backward() first")
@@ -549,7 +579,7 @@ class GpuWriter:
             if (now != job.layout).any():
                 job.table = self._up(now.view(np.uint8))
             self._kernels("sums", -(-self._chunks // SPAN), job.table, self._chunk_owner, self._chunks, actual)
-            counters = torch.stack([self._opt.state[p]["step"].float() for p in self._params])
+            counters = _counters(self._params, self._opt, self._idle)
             job.actual = torch.empty(T * 3, dtype=torch.int64, pin_memory=True)
             job.counters = torch.empty(T, dtype=torch.float32, pin_memory=True)
             job.actual.copy_(actual, non_blocking=True)
@@ -582,7 +612,7 @@ class GpuWriter:
 
     def _list(self, sums, counts):
         """The checksum list of a state, in the order of digest_of()."""
-        return sums_list(self._names, self._n, sums, counts)
+        return sums_list(self._names, self._n, sums, counts, self._idle)
 
     # -------------------------------------------------------------- the writing thread
 
@@ -621,7 +651,7 @@ class GpuWriter:
                 parent = run._parent(db)
                 node = run._store.insert(db, run.name, job.number, run._cursor[1],
                                          parent["base"] if state is None else job.number, job.digest(), job.settings,
-                                         state, payload, raw=12 * sum(self._n) + 4 * len(self._n))
+                                         state, payload, raw=sum((4 if off else 12) * n + 4 for n, off in zip(self._n, self._idle)))
                 save_annotation(db, node, job.metrics, job.training, job.update_settings)
         finally:
             if pin is not None:

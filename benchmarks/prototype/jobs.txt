@@ -1,0 +1,27 @@
+# one line = one process; DISK = the machine's disk, SHM = files kept in RAM
+size --variant bf16 --steps 2 DISK
+size --variant clip --steps 1 DISK
+size --variant accum4 --steps 1 DISK
+size --variant fp32 --steps 1 DISK
+recompute --steps 8 DISK
+recompute --check --steps 8 DISK
+crash --steps 8 DISK
+crash --check --steps 8 DISK
+time --mode plain --steps 20 SHM
+time --mode sync-v1 --steps 8 SHM
+time --mode sync-v2 --steps 8 SHM
+time --mode async-v2 --steps 8 SHM
+time --mode save --steps 8 SHM
+time --mode save-async --steps 8 SHM
+time --mode dcp-async --steps 8 SHM
+time --mode gradonly --steps 8 SHM
+time --mode gpu --steps 20 SHM
+time --mode gpu --variant clip --steps 6 SHM
+time --mode gpu --variant accum4 --steps 6 SHM
+time --mode gpu --variant fp32 --steps 6 SHM
+time --mode sync-v2 --steps 8 DISK
+time --mode async-v2 --steps 8 DISK
+time --mode save --steps 8 DISK
+time --mode save-async --steps 8 DISK
+time --mode gpu --steps 20 DISK
+time --mode plain --steps 20 SHM

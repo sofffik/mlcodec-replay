@@ -1,6 +1,6 @@
 # Expected results of the 1.4 GPU recorder, written before its first run on the T4
 
-Setup: Colab T4 (2 CPU threads; the machine reports 8, corrected afterwards), Pythia-160m, 162.3 M parameters, WikiText-2, 8 x 512 tokens, AdamW(fused=True). A plain
+Setup: Colab T4 (8 CPU threads; this line said 2 before the run), Pythia-160m, 162.3 M parameters, WikiText-2, 8 x 512 tokens, AdamW(fused=True). A plain
 step took about 1.42 s there. The prototype of the preceding version added 328 ms (23 %) with files in RAM and 378 ms (27 %)
 on the disk, with noise of about 6 % between processes. `recording.py` alternates plain and recorded blocks in one process.
 
@@ -63,4 +63,4 @@ coding thread started BLAS threads.
 | T3 | Steps without gradient | below 2 % |
 | T4 | CPU coding of all BF16 gradients (it was 4.4 s, zstd-1 0.75 s) | 1.2-2.0 s with the replay of the step included |
 
-The outcome of all of them is in [Results](../docs/results.md#against-what-was-expected).
+The outcome is in [Results](../docs/results.md#against-what-was-expected), the wrong expectations included.

@@ -342,3 +342,27 @@ class ReplayHistory(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+def test_reading_without_pytorch_with_any_device(tmp_path):
+    """Asking for the GPU where PyTorch is missing warns, and the CPU gives the same state."""
+    import subprocess
+    import sys
+    p = torch.nn.Parameter(torch.ones(50))
+    opt = torch.optim.AdamW([p])
+    run = R.Replay.create(tmp_path / "run", opt, level="adaptive")
+    for _ in range(3):
+        p.grad = torch.ones(50)
+        run.record()
+    code = """
+import sys, warnings
+sys.modules["torch"] = None
+import mlcodec_replay as R
+run = R.Replay.open(sys.argv[1])
+with warnings.catch_warnings(record=True) as seen:
+    warnings.simplefilter("always")
+    a, b = run.restore(3, device="cuda"), run.restore(3, device="cpu")
+assert len(seen) == 1 and all((a[n][k] == b[n][k]).all() for n in b for k in b[n])
+"""
+    done = subprocess.run([sys.executable, "-c", code, str(tmp_path / "run")], capture_output=True, text=True, timeout=100)
+    assert done.returncode == 0, done.stderr[-1500:]

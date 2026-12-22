@@ -216,7 +216,7 @@ class Digests:
 
     def not_finite(self):
         """The first array with a value that is not finite, in the order of the CPU, or None."""
-        return next(((name, key) for name in self.names for key in KEYS + ("step",) if (name, key) in self.odd), None) if self.odd else None
+        return next(((name, key) for name in self.names for key in KEYS + ("buf", "step") if (name, key) in self.odd), None) if self.odd else None
 
 
 class StepFailed(Exception):

@@ -11,10 +11,16 @@ python -m pip install ".[torch]"
 | Requirement | Notes |
 | --- | --- |
 | Python 3.8 or newer, NumPy | |
-| C compiler | Clang or GCC. On Windows the build downloads Zig by itself |
+| C compiler | Clang or GCC. On Windows use the ready package below, or let the build download Zig by itself |
 | x86-64 with FMA, or ARM64 | |
 | PyTorch | Only for recording. Reading works with NumPy alone |
 | CUDA | Only for recording and restoring on the GPU |
+
+Ready package for 64-bit Windows, without a compiler. Install PyTorch separately:
+
+```bash
+python -m pip install https://github.com/sofffik/mlcodec-replay/releases/download/v1.4.0/mlcodec_replay-1.4.0-py3-none-win_amd64.whl
+```
 
 ## Record a first history
 
