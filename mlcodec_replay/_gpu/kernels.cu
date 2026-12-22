@@ -65,49 +65,69 @@ HD u64 total(u64 x) {
 #define LAST_LANE ((threadIdx.x & 31) == 0)
 
 /* One pass before the update. out[tensor][8]: checksums of w, m, v now and after the predicted update, checksum of the
- * gradient words, wrong form. words: length of every chunk for the given code table. hist: symbols of sampled chunks. */
+ * gradient words, wrong form. words: length of every chunk for the given code table. scales: of its four parts, a byte
+ * each. hist: symbols of sampled chunks. Needs blocks of PART threads: pass q of a block is part q. */
 extern "C" __global__ void scan(const Tensor *tensors, const u32 *owner, const double *scalars, const u32 *table, u32 chunks,
-                                int kind, u32 *words, u32 *hist, u64 *out) {
-    __shared__ u32 length, any, wrong;
+                                int kind, u32 *words, u32 *scales, u32 *hist, u64 *out) {
+    __shared__ u32 length, wrong, part[CHUNK / PART];
     u32 c = blockIdx.x;
     if (c >= chunks) return;
     u32 id = owner[c];
     const Tensor t = tensors[id];
     u64 at = (c - t.first) * CHUNK, a[7] = {0};
-    u32 used = 0, some = 0, bad = 0;
-    if (!threadIdx.x) { length = 0; any = 0; wrong = 0; }
+    u32 used = 0, bad = 0, z[CHUNK / PART] = {0}, raw = 0;
+    if (!threadIdx.x) { length = 0; wrong = 0; for (int q = 0; q < CHUNK / PART; q++) part[q] = 0; }
     __syncthreads();
     double sc[8];
     for (int k = 0; k < 8; k++) sc[k] = scalars[t.group * 8 + k];
     const u32 *tab = table + (size_t)NSYM * id;
     const int brief = t.form != 4, pred = t.rank != 0, sample = (c - t.first) % t.every == 0;
-    for (u64 i = at + threadIdx.x; i < t.n && i < at + CHUNK; i += blockDim.x) {
-        float w = t.w[i], m = t.m[i], v = t.v[i];
-        u64 q = key(i);
-        a[0] += bits(w) * q; a[1] += bits(m) * q; a[2] += bits(v) * q;
-        if (t.g) {
-            u32 x = t.g[i], y = word(t, x, &bad), z = y;
-            int raw = 0;
-            update(kind, w, m, v, real(x), sc);
-            a[3] += bits(w) * q; a[4] += bits(m) * q; a[5] += bits(v) * q; a[6] += y * q;
-            if (pred) z = delta(y, guess(t, i / t.cols, i % t.cols), &raw);
-            used += value_bits(z, raw, pred, brief, tab);
-            some |= z | (u32)raw;
-            if (sample) {
-                u32 e = raw ? 0 : z >> 23 & 255;
-                atomicAdd(hist + NSYM * id + e, 1);
-                if (e) atomicAdd(hist + NSYM * id + 256 + zeros(z, pred), 1);
+    for (int q = 0; q < CHUNK / PART; q++) {
+        u64 i = at + q * PART + threadIdx.x;
+        u32 e = 0;
+        if (i < t.n) {
+            float w = t.w[i], m = t.m[i], v = t.v[i];
+            u64 k = key(i);
+            a[0] += bits(w) * k; a[1] += bits(m) * k; a[2] += bits(v) * k;
+            if (t.g) {
+                u32 x = t.g[i], y = word(t, x, &bad);
+                int r = 0;
+                update(kind, w, m, v, real(x), sc);
+                a[3] += bits(w) * k; a[4] += bits(m) * k; a[5] += bits(v) * k; a[6] += y * k;
+                z[q] = pred ? delta(y, guess(t, i / t.cols, i % t.cols), &r) : y;
+                raw |= (u32)r << q;
+                e = r ? 0 : z[q] >> 23 & 255;
             }
+        }
+        if (t.g) {                                          /* sum of fields | their number << 16 | warps with a value << 25 */
+            u32 s = e | (u32)(e != 0) << 16;
+            for (int k = 16; k; k >>= 1) s += __shfl_xor_sync(0xffffffffu, s, k);
+            int some = __any_sync(0xffffffffu, z[q] | (raw >> q & 1));
+            if (LAST_LANE) atomicAdd(part + q, s | (u32)(some != 0) << 25);
+        }
+    }
+    int sums = t.g ? 7 : 3;
+    for (int k = 0; k < sums; k++) { u64 s = total(a[k]); if (LAST_LANE) atomicAdd(out + 8 * id + k, s); }
+    if (bad) wrong = 1;
+    __syncthreads();
+    u32 all = 0;
+    if (t.g) for (int q = 0; q < CHUNK / PART; q++) {
+        u32 scale = scale_of(part[q] & 0xffff, part[q] >> 16 & 511, part[q] >> 25 != 0);
+        all |= scale << 8 * q;
+        if (!scale || at + q * PART + threadIdx.x >= t.n) continue;
+        int r = raw >> q & 1;
+        used += value_bits(z[q], scale, r, pred, brief, tab);
+        if (sample) {
+            int k = r ? 0 : symbol(z[q] >> 23 & 255, scale);
+            atomicAdd(hist + NSYM * id + (k > 0 ? k : 0), 1);
+            if (k > 0) atomicAdd(hist + NSYM * id + 256 + zeros(z[q], pred), 1);
         }
     }
     atomicAdd(&length, used);
-    if (some) any = 1;
-    if (bad) wrong = 1;
-    int sums = t.g ? 7 : 3;
-    for (int k = 0; k < sums; k++) { u64 s = total(a[k]); if (LAST_LANE) atomicAdd(out + 8 * id + k, s); }
     __syncthreads();
     if (!threadIdx.x) {
-        words[c] = t.g && any ? (length + 31) / 32 : 0;
+        words[c] = all ? (length + 32 + 31) / 32 : 0;
+        scales[c] = all;
         if (wrong) atomicAdd(out + 8 * id + 7, 1ull);
     }
 }
@@ -131,7 +151,7 @@ extern "C" __global__ void sums(const Tensor *tensors, const u32 *owner, u32 chu
 
 /* Write every chunk at its place. ends: running sums of words. */
 extern "C" __global__ void encode(const Tensor *tensors, const u32 *owner, const u32 *table, u32 chunks,
-                                  const u32 *words, const long long *ends, u32 *out) {
+                                  const u32 *words, const u32 *scales, const long long *ends, u32 *out) {
     u32 c = blockIdx.x * blockDim.x + threadIdx.x;
     if (c >= chunks || !words[c]) return;
     u32 id = owner[c];
@@ -142,8 +162,14 @@ extern "C" __global__ void encode(const Tensor *tensors, const u32 *owner, const
     if (pred) { row = at / t.cols; col = at % t.cols; }
     int count = t.n - at < CHUNK ? (int)(t.n - at) : CHUNK;
     Writer w = {0, 0, out + ends[c] - words[c]};
+    put(&w, scales[c], 32);
     for (int j = 0; j < count; j += 4) {
-        u32 x[4]; u32 bad = 0;
+        u32 x[4], bad = 0, scale = scales[c] >> 8 * (j / PART) & 255;
+        if (!scale) {                                       /* a part of zeros */
+            j += PART - 4;
+            if (pred) { col += PART; row += col / t.cols; col %= t.cols; }
+            continue;
+        }
         int m = count - j < 4 ? count - j : 4;
         if (m == 4) { uint4 q = *(const uint4 *)(t.g + at + j); x[0] = q.x; x[1] = q.y; x[2] = q.z; x[3] = q.w; }
         else for (int k = 0; k < m; k++) x[k] = t.g[at + j + k];
@@ -151,7 +177,7 @@ extern "C" __global__ void encode(const Tensor *tensors, const u32 *owner, const
             u32 y = word(t, x[k], &bad), z = y;
             int raw = 0;
             if (pred) { z = delta(y, guess(t, row, col), &raw); if (++col == t.cols) { col = 0; row++; } }
-            put_value(&w, z, y, raw, pred, brief, tab);
+            put_value(&w, z, y, scale, raw, pred, brief, tab);
         }
     }
     if (w.have) *w.to = (u32)w.acc;

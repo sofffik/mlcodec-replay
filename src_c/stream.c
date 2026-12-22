@@ -45,6 +45,19 @@ static int load(const Shape *s, const void *x, u64 at, int count, u32 *restrict 
     return any != 0;
 }
 
+/* The scale of every part of a chunk. */
+static void measure(const u32 *restrict z, const unsigned char *restrict raw, int count, u32 *scale)
+{
+    for (int q = 0; q < CHUNK / PART; q++) {
+        u32 sum = 0, used = 0, some = 0;
+        for (int j = q * PART; j < count && j < (q + 1) * PART; j++) {
+            u32 e = raw[j] ? 0 : z[j] >> 23 & 255;
+            sum += e; used += e != 0; some |= z[j] | raw[j];
+        }
+        scale[q] = scale_of(sum, used, some != 0);
+    }
+}
+
 #define SHAPE const Shape s = {n, cols ? cols : n, width, rank, U, V}
 #define ARGS const void *x, u64 n, u64 cols, int width, int rank, const u16 *U, const u16 *V
 
@@ -56,10 +69,13 @@ API void mls_count(ARGS, u64 c0, u64 c1, u64 step, u32 *hist)
     for (u64 c = c0; c < c1; c += step) {
         int m = n - c * CHUNK < CHUNK ? (int)(n - c * CHUNK) : CHUNK;
         if (!load(&s, x, c * CHUNK, m, y, z, raw)) continue;
+        u32 scale[CHUNK / PART];
+        measure(z, raw, m, scale);
         for (int j = 0; j < m; j++) {
-            u32 e = raw[j] ? 0 : z[j] >> 23 & 255;
-            hist[e]++;
-            if (e) hist[256 + zeros(z[j], rank != 0)]++;
+            if (!scale[j / PART]) { j += PART - 1; continue; }
+            int k = raw[j] ? 0 : symbol(z[j] >> 23 & 255, scale[j / PART]);
+            hist[k > 0 ? k : 0]++;
+            if (k > 0) hist[256 + zeros(z[j], rank != 0)]++;
         }
     }
 }
@@ -74,7 +90,12 @@ API u64 mls_encode(ARGS, u64 c0, u64 c1, const u32 *table, u16 *words, u32 *out)
         words[c] = 0;
         if (!load(&s, x, c * CHUNK, m, y, z, raw)) continue;
         Writer w = {0, 0, at};
-        for (int j = 0; j < m; j++) put_value(&w, z[j], y[j], raw[j], rank != 0, width == 2, table);
+        u32 scale[CHUNK / PART];
+        measure(z, raw, m, scale);
+        put(&w, scale[0] | scale[1] << 8 | scale[2] << 16 | scale[3] << 24, 32);
+        for (int q = 0; q * PART < m; q++)
+            for (int j = q * PART; scale[q] && j < m && j < (q + 1) * PART; j++)
+                put_value(&w, z[j], y[j], scale[q], raw[j], rank != 0, width == 2, table);
         if (w.have) *w.to++ = (u32)w.acc;
         words[c] = (u16)(w.to - at);
         at = w.to;
@@ -96,8 +117,12 @@ API int mls_decode(void *x, u64 n, u64 cols, int width, int rank, const u16 *U, 
         if (!words[c]) memcpy(v, p, 4 * (size_t)m);
         else {
             Reader r = {in + ends[c] - words[c], 0, words[c], 0, 0};
+            need(&r, 32);
+            u32 scales = take(&r, 32);
             for (int j = 0; j < m; j++) {
-                int raw; u32 z = get_value(&r, &raw, rank != 0, width == 2, lookup);
+                u32 scale = scales >> 8 * (j / PART) & 255;
+                if (!scale) { v[j] = p[j]; continue; }      /* p is 0 without vectors */
+                int raw; u32 z = get_value(&r, scale, &raw, rank != 0, width == 2, lookup);
                 v[j] = raw || !rank ? z : undelta(z, p[j]);
             }
             if (r.pos - r.have / 32 != r.end) return 1;

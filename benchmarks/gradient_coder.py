@@ -2,6 +2,7 @@
 
     python gradient_coder.py capture --out DIR [--tiny]      Pythia-160m on WikiText-2: one step per kind of gradient
     python gradient_coder.py code --data DIR --package PATH  encode and decode with the mlcodec_replay found in PATH
+    python gradient_coder.py tensors --data DIR              every tensor against zstd, and where the time of the coder goes
     python gradient_coder.py others --data DIR               zstd and pcodec on the same gradients
 
 Kinds: bf16 (autocast), clip (the same gradient after clip_grad_norm_), accum4 (four batches added), fp32.
@@ -130,6 +131,59 @@ def code(a):
             parts={k: x[0] / x[1] for k, x in sizes.items() if x[1]})
 
 
+def tensors(a):
+    import zstandard
+    sys.path.insert(0, a.package)
+    from mlcodec_replay import _adaptive as A, _stream as M
+    c = zstandard.ZstdCompressor(level=1, threads=-1)
+    spent = {}
+
+    def timed(module, name):
+        f = getattr(module, name)
+
+        def g(*x, **k):
+            t = now()
+            out = f(*x, **k)
+            spent[name] = spent.get(name, 0) + now() - t
+            return out
+        setattr(module, name, g)
+    for name in ("unscale", "choose", "checksum", "_payload", "vectors"):       # _payload and vectors also run inside choose
+        timed(M, name)
+    for variant in a.kinds.split(","):
+        spent.clear()
+        groups, lost, total, factor = {}, [], 0, None
+        with np.load(Path(a.data) / (variant + ".npz")) as z:
+            for name in sorted(z.files, key=lambda k: -z[k].size):
+                g = z[name]
+                rows, x = len(g) if g.ndim > 1 else 0, np.ascontiguousarray(g).reshape(-1)
+                planes = x.view(np.uint8).reshape(-1, 4)
+                rival = sum(len(c.compress(np.ascontiguousarray(planes[:, i]))) for i in range(4))
+                t = now()
+                words = x.view(np.uint32)
+                if not (np.bitwise_or.reduce(words) & 0xFFFF):
+                    x = M.as_bf16((words >> 16).astype(np.uint16))
+                elif x.size >= 4096:
+                    found = M.unscale(x, factor, None)
+                    if found:
+                        x, factor = M.as_bf16(found[0]), found[1]
+                codec, blob = A.gradient(x, None, rows)
+                total += now() - t
+                part = name.split(".")
+                where = ".".join(k for k in part if not k.isdigit())
+                entry = groups.setdefault(where, [0, 0, 0, {}])
+                entry[0] += len(blob)
+                entry[1] += rival
+                entry[2] += x.size
+                kind = codec + (str(blob[1]) if codec == "stream" else "")
+                entry[3][kind] = entry[3].get(kind, 0) + 1
+                if len(blob) > rival:
+                    lost.append([name, x.size, len(blob), rival])
+        res(stage="tensors", variant=variant, seconds=total, inside={k: round(v, 3) for k, v in spent.items()},
+            smaller_percent=100 * (1 - sum(e[0] for e in groups.values()) / sum(e[1] for e in groups.values())),
+            groups={k: [round(e[0] / e[2], 4), round(e[1] / e[2], 4), e[2], e[3]] for k, e in groups.items()},
+            larger_than_zstd=len(lost), lost=sorted(lost, key=lambda r: r[3] - r[2])[:12])
+
+
 def others(a):
     import zstandard
     for variant in a.kinds.split(","):
@@ -155,7 +209,7 @@ def others(a):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
-    p.add_argument("stage", choices=("capture", "code", "others"))
+    p.add_argument("stage", choices=("capture", "code", "tensors", "others"))
     p.add_argument("--out")
     p.add_argument("--data")
     p.add_argument("--package", default=str(Path(__file__).resolve().parents[1]))
@@ -164,4 +218,4 @@ if __name__ == "__main__":
     p.add_argument("--batch", type=int, default=8)
     p.add_argument("--tiny", action="store_true")
     args = p.parse_args()
-    {"capture": capture, "code": code, "others": others}[args.stage](args)
+    {"capture": capture, "code": code, "tensors": tensors, "others": others}[args.stage](args)

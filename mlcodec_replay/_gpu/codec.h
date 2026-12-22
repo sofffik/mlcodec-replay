@@ -9,15 +9,18 @@
  * otherwise the sign, a code for the number of trailing zero mantissa bits, and the bits between the lowest set bit and
  * the leading one. So sums of bfloat16 values cost only the bits they use. If all values are bfloat16 (short form), there
  * is no trailing-zero code: the low 16 bits are known to be zero and the other mantissa bits follow as they are.
- * A chunk holds CHUNK values and starts on a 32-bit word. A chunk of zeros takes no space. Codes are canonical Huffman
- * codes, first bit in the lowest position. */
+ * Rows and columns of a gradient differ in scale. So each PART of 256 values has a scale, the mean of its exponent fields, and
+ * the code is for the distance of the exponent from it. A part of zeros has scale 0 and takes no more space.
+ * A chunk holds CHUNK values and starts on a 32-bit word with its four scales. A chunk of zeros takes no space. Codes are
+ * canonical Huffman codes, first bit in the lowest position. */
 #define CHUNK 1024
+#define PART 256
 #define LE 11                  /* longest exponent code */
 #define LT 8                   /* longest trailing-zero code */
 #define NT 24
 #define ZM 23                  /* symbol: the mantissa is zero */
 #define NSYM (256 + NT)
-#define WORST 1408             /* words of the largest possible chunk: 44 bits per value */
+#define WORST 1409             /* words of the largest possible chunk: its scales and 44 bits per value */
 typedef unsigned int u32;
 typedef unsigned short u16;
 typedef unsigned long long u64;
@@ -71,17 +74,25 @@ HD int zeros(u32 z, int pred) {
 /* Short form: mantissa bits that are zero in every value (a distance is a multiple of 2^16). */
 HD int fixed(u32 e, int pred) { return !pred ? 16 : e < 17 ? 23 : 40 - (int)e; }
 
-/* table entries: code | length << 16 */
-HD int is_raw(u32 z, int raw, int pred, int brief, const u32 *t) {
-    u32 e = z >> 23 & 255;
-    return raw || (e ? !t[e] || (!brief && !t[256 + zeros(z, pred)]) : z != 0);
+/* The scale of a part, from the sum and the number of its nonzero exponent fields. some: it has a value that is not zero. */
+HD u32 scale_of(u32 sum, u32 count, int some) { return count ? (2 * sum + count) / (2 * count) : some ? 255u : 0u; }
+/* The symbol of an exponent field, or -1. */
+HD int symbol(u32 e, u32 scale) {
+    int k = (int)e - (int)scale + 128;
+    return !e ? 0 : k < 1 || k > 255 ? -1 : k;
 }
-HD int value_bits(u32 z, int raw, int pred, int brief, const u32 *t) {
+
+/* table entries: code | length << 16. k: symbol of z */
+HD int is_raw(u32 z, int k, int raw, int pred, int brief, const u32 *t) {
+    return raw || k < 0 || (k ? !t[k] || (!brief && !t[256 + zeros(z, pred)]) : z != 0);
+}
+HD int value_bits(u32 z, u32 scale, int raw, int pred, int brief, const u32 *t) {
     u32 e = z >> 23 & 255, m = z & 0x7fffffu;
-    if (is_raw(z, raw, pred, brief, t)) return (int)(t[0] >> 16) + 33;
-    if (!e) return (int)(t[0] >> 16) + 1;
-    if (brief) return (int)(t[e] >> 16) + 1 + 23 - fixed(e, pred);
-    return (int)(t[e] >> 16) + 1 + (int)(t[256 + zeros(z, pred)] >> 16) + (m ? 22 - CTZ32(m) : 0);
+    int k = symbol(e, scale);
+    if (is_raw(z, k, raw, pred, brief, t)) return (int)(t[0] >> 16) + 33;
+    if (!k) return (int)(t[0] >> 16) + 1;
+    if (brief) return (int)(t[k] >> 16) + 1 + 23 - fixed(e, pred);
+    return (int)(t[k] >> 16) + 1 + (int)(t[256 + zeros(z, pred)] >> 16) + (m ? 22 - CTZ32(m) : 0);
 }
 
 typedef struct { u64 acc; int have; u32 *to; } Writer;
@@ -91,20 +102,26 @@ HD void put(Writer *w, u32 v, int k) {
     if (w->have >= 32) { *w->to++ = (u32)w->acc; w->acc >>= 32; w->have -= 32; }
 }
 /* x: the value itself, z: x or its distance from the prediction */
-HD void put_value(Writer *w, u32 z, u32 x, int raw, int pred, int brief, const u32 *t) {
+HD void put_value(Writer *w, u32 z, u32 x, u32 scale, int raw, int pred, int brief, const u32 *t) {
     u32 e = z >> 23 & 255, m = z & 0x7fffffu;
-    raw = is_raw(z, raw, pred, brief, t);
-    if (raw || !e) {
-        put(w, t[0] & 0xffff, t[0] >> 16);
-        put(w, raw, 1);
+    int k = symbol(e, scale);
+    raw = is_raw(z, k, raw, pred, brief, t);
+    if (raw || !k) {
+        int n = t[0] >> 16;
+        put(w, (t[0] & 0xffff) | (u32)raw << n, n + 1);
         if (raw) put(w, x, 32);
         return;
     }
-    put(w, t[e] & 0xffff, t[e] >> 16);
-    put(w, z >> 31, 1);
-    if (brief) { put(w, m >> fixed(e, pred), 23 - fixed(e, pred)); return; }
-    u32 k = t[256 + zeros(z, pred)];
-    put(w, k & 0xffff, k >> 16);
+    int n = t[k] >> 16;
+    u32 v = (t[k] & 0xffff) | (z >> 31) << n++;
+    if (brief) {                                            /* at most 11 + 1 + 7 bits, or 17 with a prediction */
+        int low = fixed(e, pred);
+        put(w, v, n);
+        put(w, low < 23 ? m >> low : 0, 23 - low);
+        return;
+    }
+    u32 c = t[256 + zeros(z, pred)];
+    put(w, v | (c & 0xffff) << n, n + (int)(c >> 16));
     if (m) { int tz = CTZ32(m); if (tz < 22) put(w, m >> (tz + 1), 22 - tz); }
 }
 
@@ -120,7 +137,7 @@ HD u32 take(Reader *r, int k) {
     r->have -= k;
     return v;
 }
-HD u32 get_value(Reader *r, int *raw, int pred, int brief, const u32 *d) {
+HD u32 get_value(Reader *r, u32 scale, int *raw, int pred, int brief, const u32 *d) {
     *raw = 0;
     need(r, 32);
     u32 k = d[r->acc & ((1 << LE) - 1)], e = k & 255;
@@ -131,6 +148,7 @@ HD u32 get_value(Reader *r, int *raw, int pred, int brief, const u32 *d) {
         *raw = 1;
         return take(r, 32);
     }
+    e = (e + scale - 128) & 255;                            /* in range in undamaged data */
     u32 s = take(r, 1);
     if (brief) { int low = fixed(e, pred); return s << 31 | e << 23 | (low < 0 ? 0 : take(r, 23 - low) << low); }
     k = d[(1 << LE) + (r->acc & ((1 << LT) - 1))];

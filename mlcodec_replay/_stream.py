@@ -20,7 +20,7 @@ from ._backend import DecodeError, _decompress_numpy, as_bf16, compress
 from ._native import _L
 
 HEAD = struct.Struct("<BB6xQQQQ")        # version, rank, checksum of the values, payload words, bytes of U and of V
-CHUNK, WORST, NSYM, LOOKUP = 1024, 1408, 280, (1 << 11) + (1 << 8)
+CHUNK, WORST, NSYM, LOOKUP = 1024, 1409, 280, (1 << 11) + (1 << 8)
 RANKS = (1, 2, 4, 8, 16)
 _PART = 512                              # chunks per thread task
 _PIECE = 1 << 20                         # values per thread task of simple loops
@@ -160,14 +160,16 @@ def choose(words, rows):
     live = rows * len(a) / len(seen)
     gap = max(1, len(a) // 192)
     test = np.ascontiguousarray(a[gap // 2::gap][:192])
-    # Most matrices gain nothing. A small sample shows that before any row is coded.
-    train = np.ascontiguousarray(a[::max(1, len(a) // 384)][:384])
-    basis = vectors(_values(train))
-    few = _values(test[::3])
-    if basis is None or not _promising(basis, few, (live, cols)):
+    # Most matrices gain nothing. A small sample of rows and columns shows that before any row is coded.
+    train, few = a[::max(1, len(a) // 384)][:384], _values(test[::3])
+    thin = cols // 512 or 1
+    basis = vectors(_values(np.ascontiguousarray(train[:, ::thin])))
+    if basis is None or not _promising(basis, few[:, ::thin], (live, cols)):
         return 0, None
-    if len(a) > 768:
+    if thin > 1 or len(a) > 768:
         basis = vectors(_values(np.ascontiguousarray(a[::max(1, len(a) // 2048)][:2048])))
+        if basis is None:
+            return 0, None
     scale = live / len(test)
 
     def cost(U, V):

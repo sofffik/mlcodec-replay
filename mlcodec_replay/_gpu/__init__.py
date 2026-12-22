@@ -77,7 +77,7 @@ class GpuWriter:
         T = len(self._names)
         self._kernels = Kernels(self._device, ("scan", "sums", "encode"))
         self._chunk_owner = self._up(np.repeat(np.arange(T, dtype=np.int32), np.diff(self._first)))
-        self._words = torch.zeros(self._chunks, dtype=torch.int32, device=self._device)
+        self._words, self._scales = torch.zeros((2, self._chunks), dtype=torch.int32, device=self._device)
         self._found = torch.zeros(T * 16 + T * NSYM, dtype=torch.int32, device=self._device)
         self._form, self._factor, self._clipped = np.full(T, BF16, np.uint32), 1.0, np.zeros(T, bool)
         self._rank, self._basis = {}, {}
@@ -376,7 +376,7 @@ class GpuWriter:
         self._found.zero_()
         ids = self._up(table.view(np.uint8))
         self._kernels("scan", self._chunks, ids, self._chunk_owner, sc, self._table, self._chunks,
-                      KINDS.index(self._run._rec.kind), self._words, self._found[T * 16:], self._found)
+                      KINDS.index(self._run._rec.kind), self._words, self._scales, self._found[T * 16:], self._found)
         ends = torch.cumsum(self._words, 0, dtype=torch.int64)
         got = torch.cat([ends[-1:].view(torch.int32), self._found]).cpu().numpy()       # the only regular wait
         sums = got[2:2 + 16 * T].copy().view(np.uint64).reshape(T, 8)
@@ -456,7 +456,7 @@ class GpuWriter:
             job.payload = torch.empty(max(1, total), dtype=torch.int32, device=self._device)
             job.words = self._words.clone()
             self._kernels("encode", -(-self._chunks // 256), ids, self._chunk_owner, self._table, self._chunks,
-                          self._words, ends, job.payload)
+                          self._words, self._scales, ends, job.payload)
         return job
 
     def _update(self, job, settings, after_step):

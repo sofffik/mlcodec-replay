@@ -51,6 +51,25 @@ class Coder(unittest.TestCase):
         h = (w >> 16).astype(np.uint16)
         self.back(h, 600, "bfloat16")
 
+    def test_parts_have_their_own_scale(self):
+        r = np.random.default_rng(2)
+        one = r.normal(size=(400, 256)).astype(np.float32)
+        far = one * np.exp2(r.integers(-60, 60, (400, 1))).astype(np.float32)
+        size = [len(self.back(words(x.reshape(-1).copy()), 0, "bfloat16")[1]) for x in (one, far)]
+        self.assertLess(size[1], size[0] * 1.03)               # scales that differ by row cost nothing
+        far[r.random(400) < 0.5] = 0
+        self.assertLess(len(self.back(words(far.reshape(-1).copy()), 0, "bfloat16")[1]), size[0] * 0.6)
+
+    def test_any_bits(self):
+        r = np.random.default_rng(4)
+        for n in (4096, 4097, 5119, 5121, 40000):              # arbitrary words, also with exponents far apart in one part
+            self.back(r.integers(0, 2 ** 32, n, np.uint32), 0, "float32")
+            self.back(r.integers(0, 2 ** 16, n, np.uint16), 0, "bfloat16")
+            x = np.where(r.random(n) < 0.5, 1e-38, 1e38).astype(np.float32)
+            self.back(x.view(np.uint32).copy(), 0, "float32")
+            x[r.random(n) < 0.99] = 0
+            self.back(words(x), 0, "bfloat16")
+
     def test_odd_shapes(self):
         for rows, cols in ((32, 512), (512, 32), (4001, 33), (1, 20000), (20000, 1), (128, 128)):
             x = np.random.default_rng(rows).normal(size=rows * cols).astype(np.float32)
