@@ -175,10 +175,12 @@ class DistributedReplay:
 
     @property
     def name(self):
+        """Active branch name."""
         return self._branch
 
     @property
     def recovery(self):
+        """The result of resume(), or None."""
         return self.local.recovery
 
     def record(self, *, metrics=None, after_step=None):

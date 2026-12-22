@@ -1,0 +1,50 @@
+# Changelog
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow
+[Semantic Versioning](https://semver.org/). Versions up to 1.3 were developed inside the
+[mlcodec](https://github.com/sofffik/mlcodec) repository.
+
+## [1.4.0] - not released yet
+
+### Added
+
+- `Replay.gpu_writer()`: the GPU codes the gradient and checks the step. Only compressed data goes to the host.
+- `restore()`, `verify()` and `resume()` decode and apply steps on the GPU when the optimizer is there. `restore(device=...)` chooses.
+- `gpu_writer(gradient=False)` and `Replay.recompute()`: store only checksums, then train again and compare every step.
+- A new gradient stream: one scale for every 256 values, common vectors of matrix rows, the factor of gradient clipping.
+- Recipes for `AdamW(fused=True)` on CUDA. If the installed PyTorch computes otherwise, steps are stored in full, with a warning.
+
+### Changed
+
+- The package is its own repository and works without `mlcodec`.
+- New histories with `level="adaptive"` have version 3 and need Replay 1.4. Older histories can be read and continued.
+- The C replay does not depend on the floating-point mode of the calling thread.
+- The documentation is divided by task.
+
+### Fixed
+
+- Clipped and FP32 gradients were larger than with zstd in 1.3. In the measured cases they are now smaller.
+
+## [1.3.0] - 2026-12-21
+
+- `level="adaptive"` (`MLRSTEP2`): a separate choice of encoding for every tensor. Faster recording on the CPU.
+
+## [1.2.0] - 2026-12-21
+
+- Faster corrections for FP32 gradients. Background groups that commit several steps at once.
+
+## [1.1.0] - 2026-12-21
+
+- Training guard, Bayesian search with early stopping, retention, Replay Studio.
+- Callbacks for Transformers and Lightning, export to TensorBoard, MLflow and W&B, recovery with CPU DDP.
+
+## [1.0.0] - 2026-12-21
+
+- `TrainingState`, `verify()`, `resume()`, `optimize()`, HTML reports, local interface and the `mlcodec-replay` command.
+- The step format `MLRSTEP1` is frozen: later versions read it.
+
+[1.4.0]: https://github.com/sofffik/mlcodec-replay
+[1.3.0]: https://github.com/sofffik/mlcodec/commit/df14ad3
+[1.2.0]: https://github.com/sofffik/mlcodec/commit/c1fcca2
+[1.1.0]: https://github.com/sofffik/mlcodec/commit/770f179
+[1.0.0]: https://github.com/sofffik/mlcodec/commit/e9e5c01

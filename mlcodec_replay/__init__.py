@@ -4,7 +4,7 @@ A step stores the gradient and corrections to a deterministic CPU prediction.
 Use Replay.create() for an indexed history, run.async_writer() for bounded
 background recording, run.what_if() to preview one update and run.explore()
 to compare multiple real continuations from one step. TorchStepRecorder
-and apply_state are optional PyTorch adapters. See the Replay README for examples.
+and apply_state are optional PyTorch adapters. See docs/ for examples.
 
 Copyright (c) 2026 Sofia Budman. PolyForm Noncommercial 1.0.0 (LICENSE.md).
 """

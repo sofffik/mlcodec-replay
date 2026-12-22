@@ -1,4 +1,4 @@
-# Storage and recording policies
+# Storage
 
 Replay lets you choose the encoding of each optimizer update and the
 storage of the surrounding history independently. The following example
@@ -135,7 +135,7 @@ checkpoint. An update crossing this limit becomes a new independent full
 checkpoint. It has no gradient for `what_if`. The regular checkpoint interval
 also applies. Set the interval to zero to use only the byte threshold.
 This limits the amount of delta data required for an individual restore.
-For a total disk budget, use [retention](RETENTION.md).
+For a total disk budget, use [retention](retention.md).
 
 Retrieve several snapshots at once without moving the live model.
 
@@ -208,40 +208,16 @@ committed optimizer and any bound training context on the training thread.
   temporary codec buffers. Start with one or two slots for large models.
   Keep synchronous `run.record()` when each return must confirm a commit.
 
-## Inspect usage
+## Recording options from 1.2
 
-```bash
-mlcodec-replay storage run
-mlcodec-replay events run
-mlcodec-replay compact run --branch main --keep-last 20 --max-bytes 67108864 -o last-20
-```
+The balanced profile reduces CPU work on large FP32 corrections at a small
+potential cost in storage. Keep `level=1` on creation and reopen to use the
+1.1 policy on v1 histories.
 
-`disk_bytes` is the sum of the SQLite file and distinct object file lengths,
-including orphaned objects. It excludes filesystem allocation slack, transient
-journals and unrelated files. `raw_bytes` sums the uncompressed weights and
-optimizer tensors once per unique recorded node, before deduplicating files.
-For legacy rows without sizes Replay estimates this using 12 bytes per Adam
-parameter or 4 bytes per SGD parameter and sets `estimated=true`.
-`ratio` divides raw tensor bytes by disk bytes including the index and context.
-Values below one mean that the history costs more space than those raw arrays.
-`shared_nodes` counts nodes referenced by multiple branches. `hardlink_bytes`
-counts duplicate object bytes avoided by hard links on the current filesystem.
+The optional [background group writer](storage.md#background-groups)
+combines several updates in one SQLite commit. Set `commit_every` only
+when you can replay uncommitted batches. Synchronous `record()` and
+per-step background publication remain available.
 
-## Earlier CPU measurements from Replay 1.0 and 1.1
-
-These are [local measurements](policy_cpu.json) from the benchmark script
-`benchmarks/replay_policy.py` on PyTorch 2.14.1 CPU, one thread. The synthetic
-workload uses two linear layers, Dropout, AdamW, recorded metrics and
-`TrainingState`. Model setup and post-run verification are outside the timer.
-Every mode verified all states and produced the same optimizer digest sequence.
-The installed baseline was Replay 1.0.0. Here “adaptive” refers to the
-1.1 storage flag `adaptive=True`. Every run used v1 steps.
-
-| Model width and steps | Repeats | 1.0 median | 1.1 default | 1.1 adaptive | Adaptive, groups of 8 | 1.0 bytes | Adaptive bytes |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 128, 32 | 7 | 247.9 ms | 259.8 ms | 256.9 ms | 209.9 ms | 4,351,867 | 4,068,524 |
-| 512, 16 | 5 | 783.4 ms | 643.9 ms | 602.0 ms | 588.7 ms | 30,953,065 | 30,857,933 |
-
-Individual timings vary substantially. The smaller workload was slower
-with either per-step 1.1 mode. Grouping changes durability. Compare the
-settings on your own storage before choosing a commit policy.
+See [the 1.2 recording measurements and tradeoffs](../checks/README.md#recording-performance-in-12)
+for side-by-side CPU timings, disk usage and crash recovery.

@@ -1,0 +1,32 @@
+name: Bug report
+description: Something does not work or gives other bits
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What did you do, what did you expect, what came instead? Paste the whole error message.
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: Smallest example
+      render: python
+    validations:
+      required: true
+  - type: textarea
+    id: versions
+    attributes:
+      label: Versions
+      description: Replay, Python, PyTorch, operating system, GPU and driver
+    validations:
+      required: true
+  - type: dropdown
+    id: bits
+    attributes:
+      label: Were the restored bits wrong?
+      options: ["No", "Yes", "I do not know"]
+    validations:
+      required: true

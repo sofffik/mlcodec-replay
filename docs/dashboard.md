@@ -1,4 +1,49 @@
-# Replay Studio
+# Dashboard
+
+Replay Studio shows a history in the browser. Its interface is in Russian.
+
+## Try it with the demo
+
+With PyTorch installed, give the CPU demo a new or empty history directory.
+It trains a small regression model on synthetic electricity demand, rebuilds
+the model at step 23 and checks its restored parameters, BatchNorm buffers
+and Torch CPU random state. It continues to step 40, compares six AdamW
+configurations from step 32 and checks the winning branch at step 52.
+
+```bash
+mlcodec-replay demo demo-history --output studio.html
+```
+
+For the same demo with adaptive compression, run
+`mlcodec-replay demo adaptive-history --level adaptive -o adaptive.html`.
+
+For the 1.1 scenario, use a second new directory. This experiment injects one
+infinite gradient on a separate branch, retries with a lower learning rate,
+then samples six configurations from twelve using Bayesian search. Intermediate
+scores can stop weak candidates before they reach the target horizon.
+
+```bash
+mlcodec-replay demo advanced-history --advanced -o advanced.html
+mlcodec-replay ui advanced-history --open
+```
+
+Open `studio.html` or `advanced.html` directly in a browser. The self-contained report works
+offline. Browse metrics, compare trial scores and inspect checkpoint sizes
+at export time. The report includes branch names and omits model tensors.
+To inspect a growing run or create a branch from the browser, start the
+local interface.
+
+```bash
+mlcodec-replay ui demo-history --port 0 --open
+```
+
+The server chooses a free port on `127.0.0.1`. Keep the printed URL private.
+Anyone with access to it can inspect this history, compare steps, export
+tensors, create branches and recover a damaged tip on a new branch. These operations leave the trainer's selected
+step alone. Stop the server with Ctrl+C. Training and optimizer searches run
+in your Python process.
+
+## Reports and live sessions
 
 The Russian-language dashboard works with existing Replay histories. The local
 server and the HTML report use the same controls for browsing branches, metrics,

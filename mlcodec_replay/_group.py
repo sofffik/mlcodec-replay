@@ -21,9 +21,11 @@ class GroupWriter:
 
     @property
     def step(self):
+        """Latest step of the open group."""
         return self._work.step
 
     def record(self, *, metrics=None, after_step=None):
+        """Update once and return the step number. It is stored when the group ends."""
         if self._db is None or self._failed or self._busy or current_thread() is not self._owner:
             raise RuntimeError("group writer is inactive, failed, reentrant or owned by another thread")
         self._busy = True

@@ -1,4 +1,19 @@
-# Measurements of 2026-12-22
+# Results
+
+Measured on 2026-12-22.
+
+## Summary
+
+| Question | Answer |
+| --- | --- |
+| Are restored steps exact? | Yes, all of them, bit for bit |
+| Size of a step | 0.92 bytes per parameter with BF16 training, 2.44 with FP32. A full copy has 12 |
+| Against zstd on the same gradients | 5-11 % smaller, 55 % with gradient clipping |
+| Added time, recording from the GPU | 3-12 % with BF16, 12-18 % with FP32. The goal was at most 10 % |
+| One step back | 38 ms on a laptop GPU, 272 ms on its CPU (33 M parameters) |
+| When something else is better | If training repeats exactly, snapshots with recomputation are cheaper, see [section 7](#7-full-cost-against-snapshots-with-recomputation) |
+
+## Setup
 
 One Colab T4 (15 GB, driver 580.82, 8 CPU threads, 50 GB RAM), PyTorch 2.14.1. Pythia-160m, 162.3 M parameters, trained on
 WikiText-2 with 8 x 512 tokens, `AdamW(fused=True)`, FP32 weights, BF16 autocast. The state (weights and two moments) is
@@ -46,7 +61,7 @@ checkpoints came from replaying the optimizer, not from the coder. Section 5 has
 
 ### Published systems
 
-Numbers published by the authors are in [Prior art](PRIOR_ART.md); none of them was measured here.
+Numbers published by the authors are in [Prior art](related-work.md); none of them was measured here.
 
 - **LowDiff** (code read, not run). It keeps the largest 1 % of each gradient and trains with that reduced gradient. Its code
   stores a 4-byte value and an 8-byte index for each, so about 0.12 bytes per parameter for each worker: about 8 times

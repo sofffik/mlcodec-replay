@@ -18,6 +18,8 @@ mlcodec-replay = "mlcodec_replay.__main__:main"
 
 [project.urls]
 Source = "https://github.com/sofffik/mlcodec-replay"
+Documentation = "https://github.com/sofffik/mlcodec-replay/blob/main/docs/README.md"
+Changelog = "https://github.com/sofffik/mlcodec-replay/blob/main/CHANGELOG.md"
 Issues = "https://github.com/sofffik/mlcodec-replay/issues"
 
 [project.optional-dependencies]

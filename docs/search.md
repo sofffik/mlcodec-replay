@@ -5,6 +5,99 @@
 `strategy="bayes"` to use completed validation scores to select subsequent
 combinations. Both strategies support pruning against earlier trials.
 
+## Compare training branches
+
+A learning rate that helps on one update can hurt after several more.
+`what_if(step=3, lr=...)` previews the update **from 2 to 3**.
+`optimize(step=3, horizon=20, ...)` trains **after step 3** and records
+steps 4 through 23 with fresh gradients on each branch. A full checkpoint
+can also be the starting point.
+
+Reopen the `experiment` history from the branch example above. This grid
+compares six combinations of learning rate and weight decay, for 120 new
+optimizer updates. Each candidate sees the same inputs by step number and
+the same held-out validation set.
+
+```python
+import torch
+from mlcodec_replay import Replay
+
+model = torch.nn.Linear(8, 2)
+opt = torch.optim.AdamW(model.parameters(), lr=0.001)
+run = Replay.open("experiment", opt, model.named_parameters())
+validation = torch.randn(128, 8, generator=torch.Generator().manual_seed(91))
+
+def train_step(number):
+    x = torch.randn(16, 8, generator=torch.Generator().manual_seed(1000 + number))
+    loss = model(x).square().mean()
+    loss.backward()
+    return {"loss": loss.item()}
+
+def evaluate():
+    return model(validation).square().mean().item()
+
+result = run.optimize(
+    step=3, horizon=20,
+    search_space={"lr": [0.001, 0.002, 0.004], "weight_decay": [0.0, 0.1]},
+    train_step=train_step, evaluate=evaluate, mode="min", max_trials=6,
+)
+for trial in result.trials:
+    print(trial.params, trial.score, trial.branch)
+print(result.best_params, result.best_score)
+assert (run.name, run.step) == ("main", 3)
+run.checkout(result.best_branch)
+assert run.step == 23
+```
+
+By default `optimize` keeps the original branch and cursor selected.
+`adopt=True` checks out the best branch automatically after scoring. The
+source history remains available in either case. The winner is the best
+finite score for this grid, horizon and validation set. Keep a separate
+test set for the final assessment.
+
+| Optimizer | Searchable settings applied to every group |
+| --- | --- |
+| AdamW | `lr`, `weight_decay`, `betas`, `eps` |
+| Adam with zero weight decay | `lr`, `betas`, `eps` |
+| SGD | `lr`, `weight_decay`, `momentum` |
+
+- Supply distinct values for each axis. For example, `"betas": [(0.9, 0.99), (0.9, 0.999)]`
+  tests two pairs. Replay checks the product of all axis lengths against
+  `max_trials` (default 32) before creating branches. It raises if the grid
+  exceeds that limit.
+- Use a handle bound to a PyTorch optimizer and call between training steps.
+  Replay clears gradients before `train_step(number)`, then invokes `record()`
+  once. The callback computes gradients, including any clipping, and may
+  return a dictionary of metrics. Leave optimizer updates and the candidate
+  settings to Replay. Search does not advance a scheduler automatically.
+- Alternatively, pass `batches=iter(loader)` and define
+  `train_step(number, batch)`. Replay consumes exactly `horizon` batches once
+  and deep-copies each for every trial, including tensors. This needs memory
+  proportional to the number of batches. For large datasets, fetch the same
+  data by step number inside the one-argument callback instead.
+- `evaluate()` runs once per branch under `torch.no_grad()` after the last
+  update. For Dropout or BatchNorm, use evaluation mode and restore the
+  prior mode afterwards. Return a real scalar. The lowest finite score wins by default.
+  Use `mode="max"` for higher-is-better metrics. Ties favor the earliest
+  candidate. A nonfinite score or a nonfinite final weight or optimizer tensor
+  disqualifies a trial. If no trial qualifies, the call raises `ValueError`.
+- Trials share the verified history through the starting step. Each new
+  update is committed synchronously. Budget disk space for one full
+  continuation per candidate, including periodic checkpoints. Already
+  committed work remains available through `branches()` if a callback fails.
+- With `TrainingState`, each branch restores the starting step's buffers,
+  module modes, random streams and registered components. Without it, the
+  trials share a starting state for the default random generators at search
+  time. Manage buffers and external state yourself in that case.
+- Replay restores the caller's live model parameters, optimizer, gradients,
+  default random generators and any bound training context before optional
+  adoption. Avoid concurrent access to these objects during search.
+
+For learning rates alone, use `run.explore()` with the same callbacks.
+The result includes `best_lr`, `best_score` and `best_branch`. Run the
+standalone CPU example with
+`python -m mlcodec_replay.explore_demo --horizon 100 --path lr-study`.
+
 ## Reproducible CPU example
 
 Run this example with PyTorch and the standalone package installed. It fits a

@@ -199,10 +199,12 @@ class RollingWriter:
 
     @property
     def path(self):
+        """Directory of the current copy."""
         return self._run._store.root
 
     @property
     def step(self):
+        """Latest committed step."""
         return self._run.step
 
     def _rotate(self, old):

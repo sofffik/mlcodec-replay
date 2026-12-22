@@ -34,14 +34,17 @@ class Exploration(NamedTuple):
 
     @property
     def best_lr(self):
+        """Learning rate of the winner."""
         return self.best.lr
 
     @property
     def best_branch(self):
+        """Branch of the winner."""
         return self.best.branch
 
     @property
     def best_score(self):
+        """Score of the winner."""
         return self.best.score
 
 
@@ -53,6 +56,7 @@ class Candidate(NamedTuple):
 
     @property
     def pruned(self):
+        """Whether the trial was stopped early."""
         return False
 
 
@@ -72,14 +76,17 @@ class Optimization(NamedTuple):
 
     @property
     def best_params(self):
+        """Settings of the winner."""
         return self.best.params
 
     @property
     def best_branch(self):
+        """Branch of the winner."""
         return self.best.branch
 
     @property
     def best_score(self):
+        """Score of the winner."""
         return self.best.score
 
 

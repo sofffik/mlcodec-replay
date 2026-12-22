@@ -4,7 +4,7 @@
 
 [CPU measurements and trajectory digests](adaptive-1.3.json) cover separate
 installs of 1.2.0 and 1.3.0 on the same x86-64 host. Both used Python 3.12,
-PyTorch 2.14.1 CPU and NumPy 2.3.5. GPU throughput remains untested here.
+PyTorch 2.14.1 CPU and NumPy 2.3.5. These runs did not use a GPU. For the GPU see [Results](../docs/results.md).
 
 ### In-memory optimizer updates
 
@@ -274,7 +274,7 @@ python tests/test_replay_distributed.py --installed -v TestDistributed.test_gloo
   reader is specific to the pinned SDK. No hosted account is used.
 - [Two CPU ranks on Gloo](https://github.com/sofffik/mlcodec/actions/runs/50878727178)
   passed a failed local write, divergent learning rates and loss of a
-  history file on one worker. See [the scenarios](../docs/DISTRIBUTED.md).
+  history file on one worker. See [the scenarios](../docs/distributed.md).
   A host with network interface restrictions can instead exercise the
   test-only FileStore backend. That check alone does not establish
   Gloo connectivity.

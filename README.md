@@ -1,34 +1,43 @@
 # MLCodec Replay
 
-Replay remembers every step of training a neural network, so that you can go back to any of them and get exactly the same
-model: every weight and all of the optimizer's memory, down to the last bit.
+**Go back to any step of a PyTorch training run and get exactly the same model, bit for bit.**
 
-A full copy of a model with its optimizer takes 12 bytes per parameter. Replay stores only what changed the model, the
-gradient, in compressed form. To go back, it repeats the optimizer's arithmetic from the last full copy and checks the
-result. Nothing is rounded or left out.
+[![Licence: PolyForm Noncommercial](https://img.shields.io/badge/licence-PolyForm%20Noncommercial%201.0.0-blue)](LICENSE.md)
+![Python 3.8+](https://img.shields.io/badge/python-3.8%2B-blue)
+![PyTorch: AdamW, Adam, SGD](https://img.shields.io/badge/PyTorch-AdamW%20%7C%20Adam%20%7C%20SGD-ee4c2c)
+[![Changelog](https://img.shields.io/badge/changelog-1.4.0-informational)](CHANGELOG.md)
 
-| Training | Gradient in Replay, bytes per parameter | The same gradient with zstd | Full copy |
-| --- | ---: | ---: | ---: |
-| BF16 | 0.92 | 1.03 | 12 |
-| BF16 with gradient clipping | 0.92 | 2.05 | 12 |
-| Four BF16 batches added up | 1.43 | 1.55 | 12 |
-| FP32 | 2.44 | 2.55 | 12 |
+[Documentation](docs/README.md) · [Getting started](docs/getting-started.md) · [API reference](docs/api.md) · [Results](docs/results.md) · [Changelog](CHANGELOG.md)
 
-Measured on Pythia-160m (162 million parameters) with real text on a T4 GPU. A step file is about 2 % larger than its gradient.
-Recording added 3-12 % to a BF16 training step and 12-18 % with FP32. [All results](docs/RESULTS.md), with losses and limits.
+Replay remembers every step of training. A full copy of a model with its AdamW optimizer takes 12 bytes per parameter. Replay
+stores only what changed the model, the gradient, in compressed form. To go back, it repeats the optimizer's arithmetic from the
+last full copy and checks the result. Nothing is rounded or left out.
 
-## When to use it
+## How it works
 
-Use it when a step cannot be computed again: the data stream is gone, the same code gives other bits, or the reader has no
-GPU, no model code or no data.
+```mermaid
+flowchart LR
+    subgraph Recording
+        G[Gradient] --> C[Lossless coder] --> F[(Step file)]
+        O[PyTorch optimizer step] --> K[Compare with Replay's own computation]
+        K -->|same bits: checksum<br/>other bits: exact correction| F
+    end
+    subgraph Going back
+        B[(Last full state)] --> R[Repeat the recorded steps]
+        F --> R --> V[Compare checksums] --> S[Exact weights<br/>and optimizer state]
+    end
+```
 
-If your training repeats exactly, a full copy every 10 to 70 steps plus recomputation is cheaper in storage and added
-time. Replay has [a mode for this case](#steps-without-gradient-for-training-that-repeats-exactly) that also checks that every
-recomputed step is the same.
+## Features
 
-It works with PyTorch AdamW, Adam without weight decay, and SGD, with dense FP32 parameters.
+- **Exact.** Weights, moments and counters come back bit for bit. Damaged files are found and named.
+- **Compact.** 0.92 bytes per parameter and step for BF16 training, 13 times less than a full copy.
+- **Records from the GPU.** The GPU codes the gradient, checks the step and also restores it.
+- **Branches.** Go back, change something, train on, and keep both runs. Compare any two steps.
+- **Restarts.** After a crash, training continues from the last verified step, with random generators and data position.
+- **No lock-in to PyTorch.** Histories can be read with NumPy alone, on a machine without a GPU.
 
-## Install
+## Installation
 
 ```bash
 git clone https://github.com/sofffik/mlcodec-replay
@@ -36,10 +45,10 @@ cd mlcodec-replay
 python -m pip install ".[torch]"
 ```
 
-It needs NumPy and a C compiler: Clang or GCC, on Windows the build downloads Zig by itself, which can take several minutes. x86-64 processors need FMA. Reading a history
-works without PyTorch: `python -m pip install .`
+The build needs a C compiler: Clang or GCC. On Windows it downloads Zig by itself, which can take several minutes. x86-64
+processors need FMA. To read histories without PyTorch, use `python -m pip install .`
 
-## Start
+## Quick start
 
 ```python
 import torch
@@ -58,81 +67,79 @@ run.restore(3)                   # the model and the optimizer are as they were 
 run.branch(name="other")         # go on from here without losing the first run
 ```
 
-## Record from the GPU
-
-`level="adaptive"` is the compact form and the only one that can be written from the GPU.
+With `AdamW(..., fused=True)` on a CUDA device, record from the GPU:
 
 ```python
-run = Replay.create("run", opt, model.named_parameters(), level="adaptive")   # opt = AdamW(..., fused=True)
+run = Replay.create("gpu-run", opt, model.named_parameters(), level="adaptive")
 with run.gpu_writer() as writer:
     for batch in batches:
+        opt.zero_grad()
         loss(batch).backward()
-        writer.record()            # in place of opt.step()
+        writer.record()          # in place of opt.step()
 ```
 
-The GPU codes the gradient and checks by 64-bit checksums that the recorded recipe gives the same state as PyTorch did. In a
-settled run little more than the coded gradient is copied to the host. The second step also copies samples of the gradient,
-and clipping needs a small sample in every step. The files are ordinary steps that any CPU restores. The first step of a new optimizer
-takes the slower CPU path. If your PyTorch version computes AdamW in a way Replay does not know, the affected steps are
-stored as full states, and after two of them the writer warns and continues on the CPU path. `gpu_writer()` needs all
-parameters on one CUDA device. Up to `max_pending` accepted steps are lost if the process dies.
+## Results
 
-### Going back
+Pythia-160m (162 million parameters), real text, one T4 GPU. Every restored step was exact.
 
-`run.restore(step)` starts at the nearest full state and applies the recorded steps. If the parameters of the optimizer are on a
-CUDA device, the GPU decodes and applies them, and so it does for `verify()` and `resume()`. This needs video memory for a second copy of
-weights and moments. A reader without an optimizer can ask for it with `restore(step, device="cuda")`, and `device="cpu"` turns
-it off. Both ways give the same bits and the same messages about damaged files: the GPU finds the first step it cannot
-confirm, and the CPU applies this one step to name the reason. Without enough video memory the CPU does all of it, with a warning.
+| Training | Gradient in Replay | Same gradient, zstd | Full copy |
+| --- | ---: | ---: | ---: |
+| BF16 | **0.92** | 1.03 | 12 |
+| BF16 with gradient clipping | **0.92** | 2.05 | 12 |
+| Four BF16 batches added up | **1.43** | 1.55 | 12 |
+| FP32 | **2.44** | 2.55 | 12 |
 
-### Steps without gradient, for training that repeats exactly
+Bytes per parameter and step. A step file is about 2 % larger than its gradient. Recording from the GPU added 3-12 % to a BF16 step and
+12-18 % to an FP32 step. [Results](docs/results.md) has the method, the raw logs, the losses and the limits.
 
-If the same batch on the same machine gives the same bits again, the gradient need not be stored:
+## When to use it, and when not
 
-```python
-run = Replay.create("run", opt, names, level="adaptive", checkpoint_interval=20, training=TrainingState(model))
-with run.gpu_writer(gradient=False) as writer:
-    for number, batch in enumerate(batches, 1):
-        loss(batch).backward()
-        writer.record()                                      # checksums only, some kilobytes
-
-run.recompute(35, train_step=lambda number: loss(batches[number - 1]).backward())
-```
-
-`recompute()` starts from the last full state, trains again and compares the checksums of all tensors after every step. If a
-step gives other bits, it raises `NotRepeatable` with the step and the names of the tensors, and the optimizer returns to that
-full state. So try `recompute()` after the first few steps. If it fails, record with gradients. `record(gradient=True)`
-keeps the gradient of single steps, and `restore()` works up to the first step without one. To reopen such a
-history with an optimizer, pass the same `train_step` to `Replay.open()`.
-
-A new `level="adaptive"` history needs Replay 1.4 or newer. Histories of all earlier versions can be read and continued.
-The default `level="balanced"` keeps the format of 1.0.
-
-The compact level uses three properties of real gradients, without loss: the scale changes from row to row, many rows are
-nearly multiples of a few common vectors (the output table of a language model), and gradient clipping multiplies every value
-by one factor.
-
-## Guides
-
-| You need to | Read |
+| Your case | Recommendation |
 | --- | --- |
-| Continue after a process stops | [Resume](docs/GUIDE.md#resume-after-an-interruption) |
-| Compare steps, roll back, branch | [Record and revisit](docs/GUIDE.md#record-and-revisit-training) |
-| Try another learning rate on a saved step | [Preview an update](docs/GUIDE.md#try-another-learning-rate-without-a-second-backward-pass) |
-| See the history in a browser | [Dashboard](docs/GUIDE.md#open-the-local-dashboard), [Studio](docs/STUDIO.md) |
-| Catch and retry a bad step by itself | [Training guard](docs/GUARD.md) |
-| Search for optimizer settings from a saved step | [Search](docs/SEARCH.md) |
-| Tune size and full copies | [Storage](docs/STORAGE.md) |
-| Limit the size of a history | [Retention](docs/RETENTION.md) |
-| Use Transformers, Lightning, TensorBoard, MLflow, W&B or Jupyter | [Integrations](docs/INTEGRATIONS.md) |
-| Train on several CPU workers | [Distributed](docs/DISTRIBUTED.md) |
-| Work with single step files or NumPy | [Low-level files](docs/GUIDE.md#low-level-step-files) |
-| Know what others have published | [Related work](docs/PRIOR_ART.md) |
+| A step cannot be computed again: the data stream is gone, or the same code gives other bits | **Replay** |
+| Someone must read every step without a GPU, the model code or the data | **Replay** |
+| Training repeats bit for bit and storage matters most | A full copy every 10 to 70 steps plus recomputation is cheaper. Replay can [check that recomputation](docs/recording.md#steps-without-gradient) |
+| Only the final model matters | Ordinary checkpoints |
 
-[A local notebook](examples/Replay_Local.ipynb) in Russian shows a bad update, its retry and a search.
-[Validation](checks/README.md) has the earlier CPU measurements.
+### Limits
+
+- **Optimizers:** AdamW, Adam without weight decay, and SGD.
+- **Model:** dense FP32 parameters. Training under BF16 autocast is supported, parameters stored as BF16 are not.
+- **One GPU.** `gpu_writer()` needs a fused AdamW with all parameters on one CUDA device. FSDP, ZeRO and tensor parallelism are not
+  supported. Distributed recording covers [DDP on the CPU](docs/distributed.md).
+- **Video memory.** Restoring on the GPU needs room for a second copy of weights and moments. Without it the CPU does the work, exactly
+  but slower.
+- **Training guard** works with direct recording only, not with `gpu_writer()`.
+- **Largest model measured:** 162 million parameters.
+- Checksums find damage. They do not protect from forgery.
+
+## Documentation
+
+| | |
+| --- | --- |
+| **Start** | [Getting started](docs/getting-started.md) · [Recording](docs/recording.md) · [Restoring and branching](docs/restoring.md) · [Resuming](docs/resuming.md) |
+| **Tools** | [Dashboard](docs/dashboard.md) · [Command line](docs/command-line.md) · [Training guard](docs/guard.md) · [Settings search](docs/search.md) · [Integrations](docs/integrations.md) |
+| **Reference** | [API](docs/api.md) · [Storage](docs/storage.md) · [Step files](docs/step-files.md) |
+| **Background** | [Results](docs/results.md) · [Related work](docs/related-work.md) |
+
+## Contributing and security
+
+Bug reports are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md). For histories from people you do not trust, read
+[SECURITY.md](SECURITY.md) first.
+
+## Citation
+
+```bibtex
+@software{budman_mlcodec_replay,
+  author  = {Budman, Sofia},
+  title   = {MLCodec Replay: a lossless history of every optimizer step},
+  year    = {2026},
+  version = {1.4.0},
+  url     = {https://github.com/sofffik/mlcodec-replay}
+}
+```
 
 ## Licence
 
-Copyright (c) 2026 Sofia Budman. PolyForm Noncommercial 1.0.0: free for personal use, study and research. Commercial use needs a
-written licence from the author. See [LICENSE.md](LICENSE.md) and [COMMERCIAL.md](COMMERCIAL.md).
+Copyright (c) 2026 Sofia Budman. [PolyForm Noncommercial 1.0.0](LICENSE.md): free for personal use, study, research and
+noncommercial organisations. Commercial use needs a [written licence](COMMERCIAL.md).

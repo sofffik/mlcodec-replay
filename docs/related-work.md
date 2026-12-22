@@ -1,19 +1,21 @@
-# Prior art for Replay, repeated 2026-12-22
+# Related work
 
-A search agent opened the sources and searched the extracted text by keyword. Most papers were not read line by line.
-**Verdict:** correcting a recomputed optimizer step so that it is bit-exact is **published**:
-[FlashFix](https://arxiv.org/abs/2612.24905) (submitted 2026-12-15) inverts the last update from its gradient and keeps
-signed ULP corrections, 1 byte per parameter of fixed width, for SGD, Adam and AdamW. It undoes at most one step and
-describes no durable history and no compression of gradients. The earliest dated note of Replay's correction in this
-project is from 2026-11-26, so the two are independent; dates in a repository do not establish legal priority.
-**Not found in what was read:** predicting forward from stored gradients, coding the correction to the real GPU state
-losslessly, and keeping that for every step. That is not proof of absence. Patent coverage is poor, and US12688434
-("replay logs of recent parameter updates" in a search excerpt) could not be opened: check its claims by hand before any
-novelty claim.
+Searched on 2026-12-22. The sources were opened and searched by keyword, most papers were not read line by line. A search that finds nothing
+is no proof that something is new.
 
-What is published: recording gradients and replaying the optimizer (LowDiff, TierCheck, Checkmate, GoCkpt), coding the
-difference in ULPs from the previous checkpoint (ULPack), and logging rounding decisions so that a replay on other hardware
-matches exactly (Optimistic Verifiable Training, for layer outputs, not for the optimizer).
+## In short
+
+- **Published by others:** storing gradients and running the optimizer again (LowDiff, TierCheck, Checkmate, GoCkpt); coding the difference
+  in units in the last place from the previous checkpoint (ULPack); correcting a recomputed optimizer step so that it is bit-exact
+  ([FlashFix](https://arxiv.org/abs/2612.24905)); logging rounding decisions so that a replay on other hardware matches (Optimistic
+  Verifiable Training, for the outputs of layers).
+- **Closest to Replay:** FlashFix inverts the last update from its gradient and keeps corrections of a fixed width, 1 byte per parameter,
+  for SGD, Adam and AdamW. It undoes at most one step, and describes no durable history and no compression of gradients. The two were
+  developed independently.
+- **Not found in the sources read:** predicting forward from stored gradients, coding the correction to the real GPU state without loss,
+  and keeping that for every step.
+
+## Systems and their published numbers
 
 All numbers below are **published by the authors, not measured here**.
 
@@ -31,13 +33,13 @@ All numbers below are **published by the authors, not measured here**.
 The strongest alternative is deterministic training with rare full checkpoints. NVIDIA reports about 2 % overhead for
 bitwise reproducible pretraining on 2,432 GPUs, on the same hardware and software
 ([Megatron Core, October 2026](https://developer.nvidia.com/blog/scale-bitwise-deterministic-pretraining-with-nvidia-megatron-core/)).
-Replay needs neither deterministic kernels nor another forward and backward pass. That is the case it has to win on.
+Replay needs neither deterministic kernels nor another forward and backward pass.
 
 Also checked: wdCP (CF '26) stores parameter deltas with quantized residuals, probably not bit-exact (inference).
 [ClearBound ARC](https://github.com/ClearBound-Labs/ARC) (AGPL-3.0, page summary only) keeps up to three full snapshots in
 RAM and rolls back with half the learning rate.
 
-## Two parts of the 1.4 gradient coder (searched 2026-12-22)
+## The gradient coder
 
 **Common vectors plus an exact residual.** The parts are known: low-rank gradients for communication (PowerSGD, Sufficient
 Factor Broadcasting; lossy, or exact only for layers with a known factor form), lossless coding of gradients with a language
@@ -48,9 +50,7 @@ bits on every processor whose exact difference is entropy coded, was not found.
 floats are integer multiples of one base, bit-exactly. It is a baseline in our benchmark (clipped gradient: 1.292 bytes
 per parameter against 2.054 for zstd). Recovering a factor that multiplied bfloat16 values, as clipping does, was not found.
 
-A failed search is not proof of novelty.
-
-## Snapshots with recomputation, and verifiable training (read 2026-12-22)
+## Snapshots with recomputation, and verifiable training
 
 - **SDCHunter** ([Zheng et al., OSDI '26](https://www.usenix.org/system/files/osdi26-zheng.pdf), ByteDance and SJTU; text
   searched by keyword, key passages read). Finds GPUs with silent data corruption by replaying the training from a checkpoint
