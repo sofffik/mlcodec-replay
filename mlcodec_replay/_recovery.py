@@ -3,6 +3,7 @@ Copyright (c) 2026 Sofia Budman. PolyForm Noncommercial 1.0.0 (LICENSE.md).
 """
 from typing import NamedTuple, Optional
 from uuid import uuid4
+import warnings
 
 import numpy as np
 
@@ -70,35 +71,45 @@ def _scan(run, db, branch):
         expected, previous, anchor = step + 1, row["id"], base
 
 
-def _healthy(run, db, branch):
-    """The steps of a branch if the GPU finds every one of them valid, or None: then _scan() decides, on the CPU."""
+def _on_gpu(run, db, branch):
+    """(step, node, reason or None) for every step, found on the GPU with the words of _scan(). None: use _scan()."""
     store = run._store
     if store.device is None or store.version < 3:
         return None
     rows = db.execute("""SELECT h.step,h.node,n.id,n.parent,n.base,n.digest,n.settings
                         FROM history h LEFT JOIN nodes n ON h.node=n.id
                         WHERE h.branch=? ORDER BY h.step""", (branch,)).fetchall()
-    previous, anchor = None, None
-    for expected, row in enumerate(rows, run._start):
-        if row["step"] != expected or row["id"] is None or not isinstance(row["settings"], str):
-            return None
-        if row["parent"] != previous or (row["base"] != expected and row["base"] != anchor):
+    previous = anchor = None
+    for expected, row in enumerate(rows, run._start):       # a damaged index is left to _scan()
+        if (row["step"] != expected or row["id"] is None or not isinstance(row["settings"], str) or row["parent"] != previous
+                or (row["base"] != expected and row["base"] != anchor)):
             return None
         previous, anchor = row["id"], row["base"]
-
-    def chains():
-        starts = [i for i, row in enumerate(rows) if row["step"] == row["base"]] + [len(rows)]
-        for a, b in zip(starts, starts[1:]):
-            yield (store._decode(branch, (rows[a]["step"], rows[a]["node"], True), None, run._threads),
-                   [(row["step"], row["digest"], row["settings"]) for row in rows[a:b]],
-                   [store._path(row["node"], False) for row in rows[a + 1:b]])
+    starts = [i for i, row in enumerate(rows) if row["step"] == row["base"]] + [len(rows)]
+    reasons = []
     try:
-        from ._gpu._reader import verify
-        for row in rows:
-            run._read_extra(db, row["node"])
-        return [row["step"] for row in rows] if verify(chains(), store.device, run._threads) else None
-    except Exception:                                # damaged data, or no video memory: the CPU finds the reason
+        from ._gpu._reader import inspect
+        for a, b in zip(starts, starts[1:]):
+            part = rows[a:b]
+            read = lambda i, state: store._decode(branch, (part[i]["step"], part[i]["node"], i == 0), state, run._threads)
+            try:
+                state = read(0, None)
+            except DecodeError as exc:
+                reasons += [str(exc)] + ["broken history before step %d" % row["step"] for row in part[1:]]
+                continue
+            reasons += inspect(state, [(row["step"], row["digest"], row["settings"]) for row in part],
+                               [store._path(row["node"], False) for row in part[1:]], store.device, run._threads, read)
+    except Exception as exc:                         # no video memory, for example
+        warnings.warn("Replay: checking on the GPU failed (%s: %s). The CPU repeats it." % (type(exc).__name__, exc),
+                      RuntimeWarning, stacklevel=4)
         return None
+    for i, row in enumerate(rows):
+        if reasons[i] is None:
+            try:
+                run._read_extra(db, row["node"])
+            except DecodeError as exc:
+                reasons[i] = str(exc)
+    return [(row["step"], row["node"], reason) for row, reason in zip(rows, reasons)]
 
 
 def inspect_history(run, branch=None):
@@ -106,9 +117,9 @@ def inspect_history(run, branch=None):
     name = run.name if branch is None else branch
     with run._store.transaction() as db:
         tip(db, name)  # distinguish an unknown branch from an empty report
-        steps = _healthy(run, db, name)
-        if steps is not None:
-            return [dict(step=step, valid=True, reason=None) for step in steps]
+        found = _on_gpu(run, db, name)
+        if found is not None:
+            return [dict(step=step, valid=reason is None, reason=reason) for step, _, reason in found]
         return [dict(step=step, valid=entry is not None, reason=reason)
                 for step, entry, reason in _scan(run, db, name)]
 
@@ -119,9 +130,14 @@ def recover(run):
     latest = reason = None
     with run._store.transaction(write=True) as db:
         requested, _ = tip(db, source)
-        if _healthy(run, db, source) is not None:
-            latest = run._store.read(db, source, None, run._threads)
-        for _, entry, error in () if latest is not None else _scan(run, db, source):
+        found = _on_gpu(run, db, source)
+        if found is not None:
+            good = [i for i, x in enumerate(found) if x[2] is None]
+            last = good[-1] if good else -1
+            reason = found[last + 1][2] if last + 1 < len(found) else None
+            if good:
+                latest = run._store.read(db, source, found[last][0], run._threads)
+        for _, entry, error in _scan(run, db, source) if found is None else ():
             if entry is not None:
                 latest, reason = entry, None
             elif reason is None:

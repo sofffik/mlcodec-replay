@@ -146,9 +146,19 @@ class Replay:
         return self
 
     @classmethod
-    def open(cls, path, optimizer=None, names=None, *, branch="main", level=None, threads=None, training=None):
-        """Reopen a branch, inheriting its format and applying the tip to an optional optimizer."""
-        return cls._load(path, optimizer, names, branch, level, threads, training, False)
+    def open(cls, path, optimizer=None, names=None, *, branch="main", level=None, threads=None, training=None,
+             train_step=None):
+        """Reopen a branch, inheriting its format and applying the tip to an optional optimizer.
+
+        train_step is for a history with steps without gradient, see recompute().
+        """
+        if train_step is None:
+            return cls._load(path, optimizer, names, branch, level, threads, training, False)
+        if optimizer is None:
+            raise ValueError("train_step needs an optimizer")
+        self = cls._load(path, optimizer, names, branch, level, threads, training, None)
+        self.recompute(train_step=train_step)
+        return self
 
     @classmethod
     def resume(cls, path, optimizer=None, names=None, *, branch="main", level=None, threads=None, training=None):
@@ -184,7 +194,7 @@ class Replay:
             self._cursor = tip(db, branch)
             if self._rec is not None:
                 self._check_layout()
-                if not resume:
+                if resume is False:
                     self._select(branch, self._store.read(db, branch, None, threads), db=db)
         if resume:
             self.recovery = recover(self)
@@ -476,7 +486,7 @@ class Replay:
             self._writer_lock.release()
 
     @contextmanager
-    def gpu_writer(self, *, max_pending=2):
+    def gpu_writer(self, *, max_pending=2, gradient=True):
         """Yield a background writer that codes the gradients on the GPU and drain it before exit.
 
         For AdamW(fused=True) with all parameters on one CUDA device, and a history of level="adaptive". Use
@@ -487,6 +497,10 @@ class Replay:
         The first step of a new optimizer, and a PyTorch version with another recipe, use the CPU path.
         At most max_pending accepted steps can be lost on process exit. After an error the optimizer returns to the
         last stored step.
+
+        gradient=False, here or in one record() call, stores a step without its gradient: only checksums of the new state, a few
+        kilobytes. restore() cannot return to such a step, but recompute() can: it trains it again and checks that every
+        bit agrees. This suits training that repeats exactly. Use checkpoint_interval to limit the way back.
         """
         from ._gpu import GpuWriter
         if type(max_pending) is not int or max_pending < 1:
@@ -498,7 +512,7 @@ class Replay:
             with self._store.transaction() as db:
                 parent = self._parent(db)
             self.last_record_ms = self._cache = None
-            writer = GpuWriter(self, max_pending, parent)
+            writer = GpuWriter(self, max_pending, parent, gradient)
             try:
                 yield writer
             finally:
@@ -563,6 +577,18 @@ class Replay:
         finally:
             self._store.device = usual
         return self._select(self.name, entry)
+
+    def recompute(self, step=None, *, train_step):
+        """Return to a step (default tip) that was recorded without its gradient, by training again. Return its number.
+
+        Starts from the nearest state on the way that restore() can read. train_step(number) computes the gradients of that
+        absolute step, exactly as in training. Replay owns zero_grad and optimizer.step, sets the recorded optimizer
+        settings and a TrainingState, and compares the checksums of all tensors after every step. If the training does not
+        repeat exactly, it returns to the last stored state and raises NotRepeatable with the step and the tensors.
+        """
+        from ._recompute import recompute
+        self._require_idle()
+        return recompute(self, step, train_step)
 
     @contextmanager
     def _trial_context(self):

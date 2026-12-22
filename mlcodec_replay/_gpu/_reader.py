@@ -2,8 +2,8 @@
 Copyright (c) 2026 Sofia Budman. PolyForm Noncommercial 1.0.0 (LICENSE.md).
 
 Two threads read the next step files while the GPU works on the present one. Steps that carry corrections, or another recipe,
-are done by the CPU in between. Every checksum in the files is compared. If anything disagrees, the caller starts again on
-the CPU, whose result and error messages count.
+are done by the CPU in between. Every checksum in the files is compared. If the GPU cannot confirm a step, the CPU applies just
+this one to the confirmed state before it and names the reason.
 """
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
@@ -169,7 +169,7 @@ class Reader:
         there.copy_(job.buffer[:job.need], non_blocking=True)
         words = there[int(at[1]):][:4 * self.chunks].view(torch.int32)
         ends = torch.cumsum(words, 0, dtype=torch.int64)
-        job.out = torch.zeros(6 * len(self.names), dtype=torch.int64, device=self.device)
+        job.out = torch.zeros(8 * len(self.names), dtype=torch.int64, device=self.device)
         self.kernels("restore", -(-self.chunks // 256), there, self.owner, there[int(at[3]):], there[int(at[2]):], self.chunks,
                      job.kind, words, ends, there[int(at[6]):], job.out)
         job.done = torch.cuda.Event(blocking=True)
@@ -177,7 +177,7 @@ class Reader:
 
     def check(self, job):
         """Compare the checksums of a finished step. Returns them, and the number of values that are not finite."""
-        out = job.out.cpu().numpy().view(np.uint64).reshape(-1, 6)
+        out = job.out.cpu().numpy().view(np.uint64).reshape(-1, 8)
         for i, known in job.expected:
             if out[i, 4] or any(x is not None and x != int(y) for x, y in zip(known, out[i])):
                 raise Mismatch(self.names[i])
@@ -192,32 +192,51 @@ class Digests:
         self.start(state)
 
     def start(self, state):
-        self.finite = all(bool(np.isfinite(a).all()) for parts in state.values() for a in parts.values())
+        self.order = [(name, key) for name, parts in state.items() for key in parts]
+        self.odd = {(name, key) for name, parts in state.items() for key, a in parts.items() if not np.isfinite(a).all()}
         self.sums = {}
         for name, parts in state.items():
             for key, a in parts.items():
-                plain = np.ascontiguousarray(a).reshape(-1)
-                value = _stream.checksum(plain.view(np.uint32), self.threads) if a.dtype.itemsize == 4 else plain.tobytes().hex()
-                self.sums[name, key] = [name, key, a.shape, a.dtype.str, value]
+                self._set(name, key, a.shape, a)
+
+    def _set(self, name, key, shape, a):
+        plain = np.ascontiguousarray(a).reshape(-1)
+        value = _stream.checksum(plain.view(np.uint32), self.threads) if a.dtype.itemsize == 4 else plain.tobytes().hex()
+        self.sums[name, key] = [name, key, shape, a.dtype.str, value]
 
     def update(self, reader, job, out):
         for i, _ in job.expected:
-            name, step = reader.names[i], job.steps[i]
+            name = reader.names[i]
             for k, key in enumerate(KEYS):
+                if (name, key) not in self.sums:
+                    self.order.append((name, key))
                 self.sums[name, key] = [name, key, reader.shapes[i], "<f4", int(out[i, k])]
-            value = _stream.checksum(step.view(np.uint32), 1) if step.dtype.itemsize == 4 else step.tobytes().hex()
-            self.sums[name, "step"] = [name, "step", step.shape, step.dtype.str, value]
-        self.finite = not out[:, 5].any()
+                (self.odd.add if out[i, 5 + k] else self.odd.discard)((name, key))
+            self._set(name, "step", job.steps[i].shape, job.steps[i])
 
     def digest(self, step, settings):
         return digest_of(step, settings, [self.sums[key] for key in sorted(self.sums)])
 
+    def not_finite(self):
+        """The first array with a value that is not finite, or None."""
+        return next((key for key in self.order if key in self.odd), None) if self.odd else None
+
+
+class StepFailed(Exception):
+    """The GPU could not confirm a step. position: its place in the list of files; all before it are confirmed."""
+
+    def __init__(self, position, reason):
+        self.position = position
+        super().__init__(reason)
+
 
 def follow(state, paths, device, threads=None, seen=None):
-    """The state after the steps in these files. Raises an exception if any checksum disagrees.
+    """The state after the steps in these files. Raises StepFailed for the first step that cannot be confirmed.
 
-    seen(reader, job, checksums) or seen(None, None, state) is called after every step.
+    seen(reader, job, checksums) or seen(None, None, state) is called after every step, in order.
     """
+    if not paths:
+        return state
     with torch.no_grad(), torch.cuda.device(device), ThreadPoolExecutor(AHEAD) as pool:
         reader, buffers, running = Reader(state, device, threads), [], []
 
@@ -225,53 +244,82 @@ def follow(state, paths, device, threads=None, seen=None):
             while len(running) > count:
                 job = running.pop(0)
                 job.done.synchronize()
-                out = reader.check(job)
+                try:
+                    out = reader.check(job)
+                except Mismatch as exc:
+                    raise StepFailed(job.position, "checksums of %s disagree" % exc) from exc
                 if seen is not None:
                     seen(reader, job, out)
                 buffers.append(job.buffer)
 
         load = lambda path: pool.submit(reader.load, path, buffers.pop() if buffers else None)
         waiting = deque(map(load, paths[:AHEAD]))
-        for number, path in enumerate(paths, AHEAD):
-            job = waiting.popleft().result()
-            if job is None:
+        for number, path in enumerate(paths):
+            try:
+                job = waiting.popleft().result()
+                if job is None:
+                    finish(0)
+                    state = load_step(path, reader.pull() if state is None else state, threads)
+            except (DecodeError, OSError) as exc:
                 finish(0)
-                state = load_step(path, reader.pull() if state is None else state, threads)
+                raise StepFailed(number, str(exc)) from exc
+            if job is None:
                 if seen is not None:
                     seen(None, None, state)
             else:
                 if state is not None:
                     reader.push(state)
                     state = None
+                job.position = number
                 reader.apply(job)
                 running.append(job)
                 finish(1)
-            if number < len(paths):
-                waiting.append(load(paths[number]))
+            if number + AHEAD < len(paths):
+                waiting.append(load(paths[number + AHEAD]))
         finish(0)
         return reader.pull() if state is None else state
 
 
-def verify(chains, device, threads=None):
-    """Check whole histories. chains: per full state, (state, [(step, digest, settings)], paths), the first entry for the state
-    itself. Returns True if every digest agrees and every value is finite."""
-    for state, entries, paths in chains:
-        digests, left = Digests(state, threads), iter(entries)
-        good = []
+def explain(state, paths, position, device, threads, decode):
+    """After StepFailed: the CPU applies this one step to the confirmed state before it. decode(state) raises the reason. If it
+    does not, the file is fine and the GPU is wrong."""
+    decode(follow(state, paths[:position], device, threads))
+    raise RuntimeError("the CPU reads a step that the GPU could not confirm")
 
-        def one():
-            step, digest, settings = next(left)
-            good.append(digests.finite and digests.digest(step, settings) == digest)
 
-        def seen(reader, job, out):
-            if reader is None:
-                digests.start(out)
-            else:
-                digests.update(reader, job, out)
-            one()
+def inspect(state, entries, paths, device, threads, decode):
+    """Check a full state and the steps after it. entries: (step, digest, settings), the first one for the state itself.
+    decode(i, state) reads step i on the CPU. Returns a reason or None for every entry, and whether the chain broke."""
+    digests, found, broken = Digests(state, threads), [], False
+
+    class Wrong(Exception):
+        pass
+
+    def one():
+        step, digest, settings = entries[len(found)]
+        if digests.digest(step, settings) != digest:
+            found.append("history checksum mismatch at step %d" % step)
+            raise Wrong
+        odd = digests.not_finite()
+        found.append(None if odd is None else "non-finite %s/%s at step %d" % (*odd, step))
+
+    def seen(reader, job, out):
+        if reader is None:
+            digests.start(out)
+        else:
+            digests.update(reader, job, out)
         one()
-        if paths and good[0]:
-            follow(state, paths, device, threads, seen)
-        if len(good) != len(entries) or not all(good):
-            return False
-    return True
+    try:
+        one()
+        follow(state, paths, device, threads, seen)
+    except Wrong:
+        broken = True
+    except StepFailed as exc:
+        broken = True
+        try:
+            explain(state, paths, exc.position, device, threads, lambda before: decode(exc.position + 1, before))
+        except DecodeError as reason:
+            found.append(str(reason))
+    if broken:
+        found += ["broken history before step %d" % step for step, *_ in entries[len(found):]]
+    return found

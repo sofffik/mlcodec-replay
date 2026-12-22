@@ -12,6 +12,7 @@ from ._backend import DecodeError
 from ._base import load_base, restore, save_base
 from ._explore import Candidate, Exploration, Optimization, Trial
 from ._guard import GuardResult, TrainingGuard
+from ._recompute import NotRepeatable
 from ._recovery import Recovery
 from ._retention import RollingWriter
 from ._training import TrainingState
@@ -21,7 +22,7 @@ from ._step import FORMAT, MAGIC, _parse, encode_step, load_step, save_step, ste
 from ._torch import TorchStepRecorder, apply_state
 
 __all__ = [
-    "Replay", "RollingWriter", "TrainingGuard", "GuardResult", "TrainingState", "Recovery", "Optimization", "Candidate", "Exploration", "Trial", "load_base", "restore", "save_base",
+    "Replay", "RollingWriter", "TrainingGuard", "GuardResult", "TrainingState", "Recovery", "NotRepeatable", "Optimization", "Candidate", "Exploration", "Trial", "load_base", "restore", "save_base",
     "DecodeError", "KINDS", "ADAPTIVE_KINDS", "FORMAT", "MAGIC", "choose_kind", "replay", "scalars",
     "encode_step", "load_step", "save_step", "step_info", "step_stats", "TorchStepRecorder", "apply_state",
 ]

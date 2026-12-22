@@ -17,7 +17,7 @@ import numpy as np
 from ._backend import DecodeError, _MAXBLK
 from ._metadata import has_table, save_annotation
 from ._base import load_base, save_base
-from ._step import _write_parts, load_step
+from ._step import NeedsRecompute, _write_parts, load_step
 from ._stream import checksum
 
 _PARALLEL_BYTES = 8 << 20
@@ -315,7 +315,16 @@ class Store:
         try:
             return load_base(path) if is_base else load_step(path, state, threads=threads)
         except (DecodeError, FileNotFoundError) as e:
-            raise DecodeError("cannot read step %d on %r: %s" % (number, branch, e)) from e
+            raise (NeedsRecompute if isinstance(e, NeedsRecompute) else DecodeError)("cannot read step %d on %r: %s" % (number, branch, e)) from e
+
+    def _follow(self, branch, rows, state, threads):
+        from ._gpu._reader import StepFailed, explain, follow
+        paths = [self._path(node, False) for _, node, _ in rows[1:]]
+        try:
+            return follow(state, paths, self.device, threads)
+        except StepFailed as exc:
+            explain(state, paths, exc.position, self.device, threads,
+                    lambda before: self._decode(branch, rows[exc.position + 1], before, threads))
 
     def _checked(self, state, step, target):
         if self.fingerprint(state, step, target["settings"]) != target["digest"]:
@@ -329,12 +338,14 @@ class Store:
         state = self._decode(branch, rows[0], None, threads)
         if self.device is not None and self.version >= 3 and len(rows) > _GPU_STEPS:
             try:
-                from ._gpu._reader import follow
-                return self._checked(follow(state, [self._path(node, False) for _, node, _ in rows[1:]], self.device, threads),
-                                     step, target)
-            except Exception as exc:                 # the CPU decides what is wrong with the data, if anything is
+                after = self._follow(branch, rows, state, threads)
+            except DecodeError:                      # damaged data, confirmed by the CPU
+                raise
+            except Exception as exc:                 # no video memory, for example
                 warnings.warn("Replay: going back on the GPU failed (%s: %s). The CPU repeats it."
                               % (type(exc).__name__, exc), RuntimeWarning, stacklevel=4)
+            else:
+                return self._checked(after, step, target)
         for row in rows[1:]:
             state = self._decode(branch, row, state, threads)
         return self._checked(state, step, target)

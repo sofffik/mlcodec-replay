@@ -75,10 +75,8 @@ def check(tmp_path, want):
             assert same(reader.restore(step, device="cuda"), state), step
     report = reader.verify()
     assert all(x["valid"] for x in report)
-    from mlcodec_replay._recovery import _healthy
     reader._store.device = torch.device("cuda")
-    with reader._store.transaction() as db:
-        assert _healthy(reader, db, "main") == [x["step"] for x in report]
+    assert reader.verify() == report
     reader._store.device = None
     return reader
 
@@ -251,28 +249,124 @@ def test_refuses_what_it_cannot_record(tmp_path):
     assert np.dtype(_gpu.TENSOR).itemsize == 96
 
 
-def test_damage_is_left_to_the_cpu(tmp_path):
-    """The GPU only confirms. The CPU names the reason, and the live tensors stay as they were."""
-    from mlcodec_replay._recovery import _healthy
-    model, opt, run = setup(tmp_path, checkpoint_interval=0)
+def recorded(tmp_path, steps, **options):
+    model, opt, run = setup(tmp_path, **options)
     want = {}
     with run.gpu_writer() as writer:
-        for step in range(1, 7):
+        for step in range(1, steps + 1):
             backward(model, opt, step)
             writer.record()
             want[step] = bits(model, opt)
+    return model, opt, run, want
+
+
+def test_the_gpu_finds_damage_like_the_cpu(tmp_path, monkeypatch):
+    """The GPU finds the damaged step, one step on the CPU names the reason. The live tensors stay as they were."""
+    from mlcodec_replay import _store
+    model, opt, run, want = recorded(tmp_path, 10, checkpoint_interval=7)
     files = sorted(run._store.objects.glob("*.mlrs"))
-    good = files[4].read_bytes()                     # step 5
-    for at in (len(good) // 2, len(good) - 9, len(good) // 3):
-        bad = bytearray(good)
-        bad[at] ^= 4
-        files[4].write_bytes(bad)
-        with pytest.raises(R.DecodeError), pytest.warns(RuntimeWarning, match="CPU"):
-            run.restore(6)
-        assert bits(model, opt) == want[6]
-        with run._store.transaction() as db:
-            assert _healthy(run, db, "main") is None
-        assert [x["step"] for x in run.verify() if x["valid"]] == [0, 1, 2, 3, 4]
-    files[4].write_bytes(good)
-    reopened = R.Replay.resume(tmp_path / "run", opt, model.named_parameters())
-    assert reopened.step == 6 and reopened.recovery.reason is None and bits(model, opt) == want[6]
+    good, cuda = files[4].read_bytes(), run._store.device        # step 5; step 7 is a full state
+    real, count = _store.load_step, [0]
+
+    def counted(*args, **options):
+        count[0] += 1
+        return real(*args, **options)
+    monkeypatch.setattr(_store, "load_step", counted)
+    places = [len(good) // 2, len(good) - 9, len(good) // 3, 30, None]    # payload, a checksum of the state, a header, no file
+    for at in places:
+        if at is None:
+            files[4].unlink()
+        else:
+            files[4].write_bytes(good[:at] + bytes([good[at] ^ 4]) + good[at + 1:])
+        errors, reports = [], []
+        for device in ("cpu", cuda):
+            run._store.device = None if device == "cpu" else device
+            count[0] = 0
+            with warnings.catch_warnings():
+                warnings.simplefilter("error")
+                with pytest.raises(R.DecodeError) as error:
+                    run.restore(6)
+                errors.append(str(error.value))
+                assert count[0] == (5 if device == "cpu" else 1)
+                reports.append(run.verify())
+        assert errors[0] == errors[1] and "step 5" in errors[0]
+        assert reports[0] == reports[1]
+        assert [x["step"] for x in reports[0] if not x["valid"]] == [5, 6]
+        assert bits(model, opt) == want[10]
+    resumed = R.Replay.resume(tmp_path / "run", opt, model.named_parameters())
+    assert resumed.step == 10 and resumed.recovery.reason is None and bits(model, opt) == want[10]
+    files[-1].unlink()                               # now the tip is lost as well
+    resumed = R.Replay.resume(tmp_path / "run", opt, model.named_parameters())
+    assert resumed.step == 9 and "step 10" in resumed.recovery.reason and bits(model, opt) == want[9]
+
+
+def test_the_gpu_finds_values_that_are_not_finite(tmp_path):
+    model, opt, run = setup(tmp_path, checkpoint_interval=0)
+    with run.gpu_writer() as writer:
+        for step in range(1, 7):
+            backward(model, opt, step)
+            if step == 5:
+                model.a.weight.grad[3, 4] = float("inf")
+            writer.record()
+    reports = [run.verify()]
+    run._store.device = None
+    reports.append(run.verify())
+    assert reports[0] == reports[1] and [x["step"] for x in reports[0] if not x["valid"]] == [5, 6]
+    assert "non-finite a.weight/" in reports[0][5]["reason"]
+
+
+def test_a_wrong_gpu_does_not_count(tmp_path, monkeypatch):
+    from mlcodec_replay._gpu import _reader
+    model, opt, run, want = recorded(tmp_path, 5, checkpoint_interval=0)
+    check = _reader.Reader.check
+
+    def wrong(self, job):
+        if job.position == 3:
+            raise _reader.Mismatch("x")
+        return check(self, job)
+    monkeypatch.setattr(_reader.Reader, "check", wrong)
+    with pytest.warns(RuntimeWarning, match="CPU"):
+        assert same(run.restore(5), want[5])
+    with pytest.warns(RuntimeWarning, match="CPU"):
+        assert all(x["valid"] for x in run.verify())
+
+
+def test_steps_without_gradient(tmp_path):
+    from mlcodec_replay._recompute import NotRepeatable
+    model, opt, run = setup(tmp_path, checkpoint_interval=6)
+    want, seen = {}, []
+
+    def schedule():
+        opt.param_groups[0]["lr"] *= 0.9
+
+    def train_step(number):
+        seen.append(number)
+        backward(model, opt, number, "clip" if number % 3 == 0 else "bf16")
+    with run.gpu_writer(gradient=False) as writer:
+        for step in range(1, 12):
+            backward(model, opt, step, "clip" if step % 3 == 0 else "bf16")
+            writer.record(after_step=schedule, gradient=True if step in (3, 9) else None)
+            want[step] = bits(model, opt), opt.param_groups[0]["lr"]
+    sizes = [f.stat().st_size for f in sorted(run._store.objects.glob("*.mlrs"))]
+    assert sum(x < 5000 for x in sizes) == 7         # not 1 (the CPU path), 3 and 9; 6 is a full state
+    with pytest.raises(R.DecodeError, match="recompute"):
+        run.restore(5)
+    assert bits(model, opt) == want[11][0]
+    for step, trained in ((5, [2, 4, 5]), (11, [7, 8, 10, 11]), (3, [2]), (6, [])):
+        seen.clear()
+        assert run.recompute(step, train_step=train_step) == step == run.step
+        assert (bits(model, opt), opt.param_groups[0]["lr"]) == want[step] and seen == trained
+    seen.clear()
+    again = R.Replay.open(tmp_path / "run", opt, model.named_parameters(), train_step=train_step)
+    assert again.step == 11 and bits(model, opt) == want[11][0]
+    with again.gpu_writer() as writer:               # and training goes on
+        backward(model, opt, 12)
+        writer.record()
+    assert again.step == 12
+
+    def other(number):
+        backward(model, opt, number + (number == 8))
+    with pytest.raises(NotRepeatable) as error:
+        run.recompute(11, train_step=other)
+    assert error.value.step == 8 and "out.weight/w" in error.value.tensors
+    assert bits(model, opt) == want[6][0] and run.step == 6

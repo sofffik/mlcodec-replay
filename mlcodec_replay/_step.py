@@ -21,7 +21,12 @@ MAGIC = b"MLRSTEP1"
 FORMAT = 1
 _MAGIC_V2 = b"MLRSTEP2"
 _MAX_HEADER = 64 << 20
+_LIGHT = "recompute"  # kind of a step without gradient: only the checksums of the state after it
 _LARGE = 1 << 23  # values; smaller tensors are coded side by side, one thread each
+
+
+class NeedsRecompute(DecodeError):
+    """A step that was recorded without its gradient. Replay.recompute() returns to it."""
 
 
 @contextmanager
@@ -212,6 +217,30 @@ def _prefix(header):
     return magic + struct.pack("<I", len(hb)) + hb + hashlib.blake2b(hb, digest_size=8).digest()
 
 
+def light_step(sums):
+    """The file of a step without gradient. sums: the list of digest_of()."""
+    return [_prefix({"format": 2, "kind": _LIGHT, "sums": sums})]
+
+
+def light_sums(path):
+    """The checksums of a step without gradient, or None for any other step file."""
+    with open(path, "rb") as f:
+        start = f.read(12)
+        if start[:8] != _MAGIC_V2 or len(start) < 12:
+            return None
+        size = struct.unpack_from("<I", start, 8)[0]
+        if size > _MAX_HEADER:
+            return None
+        body = f.read(size + 8)
+    if hashlib.blake2b(body[:size], digest_size=8).digest() != body[size:]:
+        raise DecodeError("replay step file: header checksum mismatch")
+    try:
+        h = json.loads(body[:size])
+        return h["sums"] if h.get("kind") == _LIGHT else None
+    except (ValueError, KeyError, AttributeError, RecursionError) as e:
+        raise DecodeError("replay step file: malformed header") from e
+
+
 def encode_step(kind, groups, prev, grads, new, level=1, threads=None):
     """Encode one step as bytes. Each group has scalars from scalars() and a list of names."""
     return b"".join(_encode_parts(kind, groups, prev, grads, new, level, threads))
@@ -260,6 +289,8 @@ def _parse(buf, size=None):
     except (ValueError, RecursionError) as e:
         raise DecodeError("replay step file: header is not valid JSON") from e
     v2 = bytes(buf[:8]) == _MAGIC_V2
+    if v2 and isinstance(h, dict) and h.get("kind") == _LIGHT:
+        raise NeedsRecompute("this step was recorded without its gradient: use Replay.recompute()")
     kinds = ADAPTIVE_KINDS if v2 else KINDS
     if (not isinstance(h, dict) or type(h.get("format")) is not int or h["format"] != (2 if v2 else FORMAT)
             or not isinstance(h.get("kind"), str) or h["kind"] not in kinds):

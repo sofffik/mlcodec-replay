@@ -95,34 +95,43 @@ HD int value_bits(u32 z, u32 scale, int raw, int pred, int brief, const u32 *t) 
     return (int)(t[k] >> 16) + 1 + (int)(t[256 + zeros(z, pred)] >> 16) + (m ? 22 - CTZ32(m) : 0);
 }
 
+/* The bits of one value, at most 44, and their number. x: the value itself, z: x or its distance from the prediction. */
+HD int value_code(u32 z, u32 x, u32 scale, int raw, int pred, int brief, const u32 *t, u64 *out) {
+    u32 e = z >> 23 & 255, m = z & 0x7fffffu;
+    int k = symbol(e, scale);
+    raw = is_raw(z, k, raw, pred, brief, t);
+    if (raw || !k) {
+        int n = t[0] >> 16;
+        u64 v = (t[0] & 0xffff) | (u32)raw << n++;
+        *out = raw ? v | (u64)x << n : v;
+        return raw ? n + 32 : n;
+    }
+    int n = t[k] >> 16;
+    u64 v = (t[k] & 0xffff) | (z >> 31) << n++;
+    if (brief) {
+        int low = fixed(e, pred);
+        *out = low < 23 ? v | (u64)(m >> low) << n : v;
+        return n + 23 - low;
+    }
+    u32 c = t[256 + zeros(z, pred)];
+    v |= (u64)(c & 0xffff) << n;
+    n += (int)(c >> 16);
+    if (m) { int tz = CTZ32(m); if (tz < 22) { v |= (u64)(m >> (tz + 1)) << n; n += 22 - tz; } }
+    *out = v;
+    return n;
+}
+
 typedef struct { u64 acc; int have; u32 *to; } Writer;
 HD void put(Writer *w, u32 v, int k) {
     w->acc |= (u64)v << w->have;
     w->have += k;
     if (w->have >= 32) { *w->to++ = (u32)w->acc; w->acc >>= 32; w->have -= 32; }
 }
-/* x: the value itself, z: x or its distance from the prediction */
 HD void put_value(Writer *w, u32 z, u32 x, u32 scale, int raw, int pred, int brief, const u32 *t) {
-    u32 e = z >> 23 & 255, m = z & 0x7fffffu;
-    int k = symbol(e, scale);
-    raw = is_raw(z, k, raw, pred, brief, t);
-    if (raw || !k) {
-        int n = t[0] >> 16;
-        put(w, (t[0] & 0xffff) | (u32)raw << n, n + 1);
-        if (raw) put(w, x, 32);
-        return;
-    }
-    int n = t[k] >> 16;
-    u32 v = (t[k] & 0xffff) | (z >> 31) << n++;
-    if (brief) {                                            /* at most 11 + 1 + 7 bits, or 17 with a prediction */
-        int low = fixed(e, pred);
-        put(w, v, n);
-        put(w, low < 23 ? m >> low : 0, 23 - low);
-        return;
-    }
-    u32 c = t[256 + zeros(z, pred)];
-    put(w, v | (c & 0xffff) << n, n + (int)(c >> 16));
-    if (m) { int tz = CTZ32(m); if (tz < 22) put(w, m >> (tz + 1), 22 - tz); }
+    u64 v;
+    int n = value_code(z, x, scale, raw, pred, brief, t, &v);
+    put(w, (u32)v, n < 32 ? n : 32);
+    if (n > 32) put(w, (u32)(v >> 32), n - 32);
 }
 
 /* Reading. Past the end the stream continues with zeros; the caller compares the position with the chunk's length.

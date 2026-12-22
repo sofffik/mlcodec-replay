@@ -28,7 +28,7 @@ from .. import _stream
 from .._backend import DecodeError
 from .._metadata import prepare_metrics, save_annotation
 from .._native import _L, scalars
-from .._step import _prefix
+from .._step import _prefix, light_step
 from .._store import check_number, digest_of, quick_fingerprint
 from ._cuda import kernels
 
@@ -50,6 +50,36 @@ def _flat(t, p, what):
     return t.data_ptr()
 
 
+def sums_list(names, sizes, sums, counts):
+    out = []
+    for i in sorted(range(len(names)), key=names.__getitem__):
+        w, m, v = (int(x) for x in sums[i])
+        count = _stream.checksum(np.array([counts[i]], np.float32).view(np.uint32), 1)
+        shape = (sizes[i],)
+        out += [[names[i], "m", shape, "<f4", m], [names[i], "step", (1,), "<f4", count],
+                [names[i], "v", shape, "<f4", v], [names[i], "w", shape, "<f4", w]]
+    return out
+
+
+def live_sums(names, params, opt):
+    """The checksums of the live state of a CUDA model, as digest_of() takes them."""
+    sizes = [p.numel() for p in params]
+    first = np.cumsum([0] + [-(-n // CHUNK) for n in sizes])
+    chunks, device, T = int(first[-1]), params[0].device, len(params)
+    table = np.zeros(T, TENSOR)
+    table["n"], table["first"] = sizes, first[:-1]
+    for i, p in enumerate(params):
+        s = opt.state[p]
+        table[i]["w"], table[i]["m"], table[i]["v"] = (_flat(t, p, names[i]) for t in (p, s["exp_avg"], s["exp_avg_sq"]))
+    with torch.no_grad(), torch.cuda.device(device):
+        up = lambda a: torch.from_numpy(a).to(device)
+        out = torch.zeros(T * 3, dtype=torch.int64, device=device)
+        kernels(device, NAMES)("sums", -(-chunks // SPAN), up(table.view(np.uint8)),
+                               up(np.repeat(np.arange(T, dtype=np.int32), np.diff(first))), chunks, out)
+        counts = [int(x) for x in torch.stack([opt.state[p]["step"].float().reshape(()) for p in params]).cpu()]
+        return sums_list(names, sizes, out.cpu().numpy().view(np.uint64).reshape(T, 3), counts)
+
+
 def supported(run):
     """None, or the reason why this history and optimizer cannot be recorded from the GPU."""
     params = [p for _, p in run._names]
@@ -65,11 +95,11 @@ def supported(run):
 class GpuWriter:
     """Use Replay.gpu_writer() to create and drain a writer."""
 
-    def __init__(self, run, limit, parent):
+    def __init__(self, run, limit, parent, gradient=True):
         reason = supported(run)
         if reason:
             raise ValueError("gpu_writer: " + reason)
-        self._run, self._limit, self._owner = run, limit, current_thread()
+        self._run, self._limit, self._owner, self._gradient = run, limit, current_thread(), gradient
         self._opt = run._rec.opt
         self._names = [name for name, _ in run._names]
         self._params = [p for _, p in run._names]
@@ -124,8 +154,11 @@ class GpuWriter:
         """Whether the next step can be recorded from the GPU."""
         return not self._plain and self._ready()
 
-    def record(self, *, metrics=None, after_step=None):
-        """Update once and return the step number. The step is stored in the background."""
+    def record(self, *, metrics=None, after_step=None, gradient=None):
+        """Update once and return the step number. The step is stored in the background.
+
+        gradient=False stores only checksums of the new state: see Replay.gpu_writer(). The first step always has its gradient.
+        """
         if current_thread() is not self._owner:
             raise RuntimeError("use the writer on its training thread")
         if self._closing or self._broken:
@@ -135,10 +168,11 @@ class GpuWriter:
         self._wait(self._limit)
         settings = self._run._before_update()
         number = check_number(self._step + 1)
-        if self._plain or not self._ready():
+        light = not (self._gradient if gradient is None else gradient) and self._ready()
+        if not light and (self._plain or not self._ready()):
             return self._record_on_cpu(metrics, after_step)
         with torch.no_grad(), torch.cuda.device(self._device), torch.autocast("cuda", enabled=False):
-            job = self._prepare(number, settings, metrics)
+            job = self._prepare_light(number, metrics) if light else self._prepare(number, settings, metrics)
         try:
             self._update(job, settings, after_step)
         except BaseException:
@@ -416,19 +450,36 @@ class GpuWriter:
             table[i]["w"] = _flat(p, p, self._names[i])
             table[i]["m"], table[i]["v"] = (_flat(s[k], p, self._names[i]) for k in ("exp_avg", "exp_avg_sq"))
 
-    def _prepare(self, number, settings, metrics):
-        """Everything that must happen before the update."""
-        run, T = self._run, len(self._names)
-        states = [self._opt.state[p] for p in self._params]
+    def _start(self):
+        """The parameters with a gradient, and the table of all tensors."""
         if self._counts is None:
-            self._counts = [int(x) for x in torch.stack([s["step"].float() for s in states]).cpu()]
+            self._counts = [int(x) for x in torch.stack([self._opt.state[p]["step"].float() for p in self._params]).cpu()]
         active = [i for i, p in enumerate(self._params) if p.grad is not None and p.numel()]
         if not active:
             raise RuntimeError("record() needs gradients: call backward() first")
-        table = np.zeros(T, TENSOR)
+        if self._chain is None:
+            with self._run._store.transaction() as db:
+                self._chain = self._run._store.chain_bytes(db, self._run._cursor[1])
+        table = np.zeros(len(self._names), TENSOR)
         self._point(table)
+        table["n"], table["first"] = self._n, self._first[:-1]
+        return active, table
+
+    def _prepare_light(self, number, metrics):
+        """A step without gradient has nothing to prepare: only the state after it is read."""
+        active, table = self._start()
+        job = SimpleNamespace(number=number, metrics=metrics, active=active, light=True, state=None, rescue=Future(),
+                              table=self._up(table.view(np.uint8)), layout=table, base=self._run._checkpoint(number))
+        self._run._cache = None
+        self._chain = 0 if job.base else self._chain
+        return job
+
+    def _prepare(self, number, settings, metrics):
+        """Everything that must happen before the update."""
+        run, T = self._run, len(self._names)
+        active, table = self._start()
         for i, p in enumerate(self._params):
-            table[i]["n"], table[i]["cols"], table[i]["first"] = self._n[i], self._n[i], self._first[i]
+            table[i]["cols"] = self._n[i]
             if p.dim() > 1 and p.numel():
                 table[i]["cols"] = self._n[i] // len(p)
             table[i]["every"] = max(1, (self._first[i + 1] - self._first[i]) // 256)
@@ -470,11 +521,8 @@ class GpuWriter:
         job = SimpleNamespace(number=number, metrics=metrics, active=active, scalars=numbers, group=table["group"].copy(),
                               forms=self._form.copy(), factor=self._factor, lens=self._lens, total=total, hist=hist,
                               expected=sums[:, :3].copy(), check=sums[:, 6].copy(), vectors=vectors, payload=None,
-                              kind=run._rec.kind, state=None, rescue=Future(), table=ids, layout=table)
+                              kind=run._rec.kind, state=None, light=False, rescue=Future(), table=ids, layout=table)
         job.expected[active] = sums[active, 3:6]
-        if self._chain is None:
-            with run._store.transaction() as db:
-                self._chain = run._store.chain_bytes(db, run._cursor[1])
         size = (4 * total + 2 * self._chunks + sum(600 + len(json.dumps(self._names[i])) for i in active)
                 + sum(2 * (U.numel() + V.numel()) for U, V in vectors.values()))
         limit = run._store.max_chain_bytes
@@ -483,7 +531,7 @@ class GpuWriter:
         if not job.base:
             job.payload = torch.empty(max(1, total), dtype=torch.int32, device=self._device)
             job.words = self._words.clone()
-            self._kernels("encode", -(-self._chunks // 256), ids, self._chunk_owner, self._table, self._chunks,
+            self._kernels("encode", self._chunks, ids, self._chunk_owner, self._table, self._chunks,
                           self._words, self._scales, ends, job.payload)
         return job
 
@@ -516,28 +564,24 @@ class GpuWriter:
         job.update_settings = settings if after_step is not None else None
 
         def exact():
-            return (np.array_equal(job.actual.numpy().view(np.uint64).reshape(T, 3), job.expected)
+            return (job.light or np.array_equal(job.actual.numpy().view(np.uint64).reshape(T, 3), job.expected)
                     and job.counters.tolist() == job.counts)
         job.exact = exact
-        job.digest = lambda: digest_of(job.number, job.settings, self._list(
-            job.actual.numpy().view(np.uint64).reshape(T, 3), [int(x) for x in job.counters.tolist()]))
+        job.sums = lambda: self._list(job.actual.numpy().view(np.uint64).reshape(T, 3), [int(x) for x in job.counters.tolist()])
+        job.digest = lambda: digest_of(job.number, job.settings, job.sums())
         if job.base:
             job.state = run._rec.state()
-            with torch.no_grad(), torch.cuda.device(self._device):
-                self._plan(job.active)               # the ranks may drift; a checkpoint waits for the GPU anyway
+            if not job.light:
+                with torch.no_grad(), torch.cuda.device(self._device):
+                    self._plan(job.active)           # the ranks may drift; a checkpoint waits for the GPU anyway
+        if job.light:
+            return
         # The GPU is busy with this step's work, so the tables for the next one cost it no time.
         self._tables(job.hist)
 
     def _list(self, sums, counts):
         """The checksum list of a state, in the order of digest_of()."""
-        out = []
-        for i in sorted(range(len(self._names)), key=self._names.__getitem__):
-            w, m, v = (int(x) for x in sums[i])
-            count = _stream.checksum(np.array([counts[i]], np.float32).view(np.uint32), 1)
-            shape = (self._n[i],)
-            out += [[self._names[i], "m", shape, "<f4", m], [self._names[i], "step", (1,), "<f4", count],
-                    [self._names[i], "v", shape, "<f4", v], [self._names[i], "w", shape, "<f4", w]]
-        return out
+        return sums_list(self._names, self._n, sums, counts)
 
     # -------------------------------------------------------------- the writing thread
 
@@ -570,7 +614,7 @@ class GpuWriter:
             job.payload = job.words = None
             state = job.rescue.result()              # the training thread hands over the state before it changes
         if state is None:
-            payload, pin = self._payload(job)
+            payload, pin = (light_step(job.sums()), None) if job.light else self._payload(job)
         try:
             with run._store.transaction(write=True) as db:
                 parent = run._parent(db)

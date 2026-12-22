@@ -1,10 +1,11 @@
 """Added time, memory and size of recording every optimizer step of a real model on a GPU.
 
-    python recording.py --work DIR [--mode gpu|async|none] [--variant bf16|clip|accum4|fp32] [--batch 8] [--seq 512]
+    python recording.py --work DIR [--mode gpu|light|async|none] [--variant bf16|clip|accum4|fp32] [--batch 8] [--seq 512]
 
-Pythia-160m (or --model) on WikiText-2, AdamW(fused=True). Blocks of plain steps and of recorded steps alternate in one
-process, so a drift of the machine's speed hits both. A block's time is wall time from a synchronized start to a
-synchronized end, without the final wait for the writer, which is reported apart ("drain_s"). --mode none measures plain
+Pythia-160m (or --model) on WikiText-2, AdamW(fused=True). A block of recorded steps lies between two blocks of plain
+steps in one process and is compared with their mean, so a drift of the machine's speed cancels. A block's time is wall time from a synchronized start to a
+synchronized end, without the final wait for the writer, which is reported apart ("drain_s"). --mode light records steps
+without their gradients. --mode none measures plain
 blocks against plain blocks: the noise of the method. --profile adds the time of every launch, with the GPU synchronized.
 At the end recorded steps are restored on the CPU and compared bit by bit. Every result is one line "RES {json}".
 """
@@ -96,13 +97,14 @@ def main(a):
         vram = torch.cuda.max_memory_allocated()
         if a.mode == "none":
             other, other_host = block(opt.step, a.steps)
-            rows.append((plain, other))
-            res(stage="block", plain_ms=plain, other_ms=other)
+            after = block(opt.step, a.steps)[0]
+            rows.append(((plain + after) / 2, other))
+            res(stage="block", plain_ms=plain, plain_after_ms=after, other_ms=other)
             continue
         path = work / ("run%d" % b)
         shutil.rmtree(path, ignore_errors=True)
         run = R.Replay.create(path, opt, names, level="adaptive", checkpoint_interval=0)
-        with (run.gpu_writer() if a.mode == "gpu" else run.async_writer()) as writer:
+        with (run.gpu_writer(gradient=a.mode == "gpu") if a.mode in ("gpu", "light") else run.async_writer()) as writer:
             for _ in range(3):                           # the first step takes the CPU path, the second plans the ranks
                 backward()
                 writer.record()
@@ -149,13 +151,15 @@ def main(a):
             t = now()
             writer.flush()
             drain = now() - t
-            want = {run.step: digest()} if b == a.blocks - 1 else {}
+            want = {run.step: digest()} if b == a.blocks - 1 and a.mode != "light" else {}
             misses = getattr(writer, "_misses", None)
-        rows.append((plain, other))
+        extra = torch.cuda.max_memory_allocated() - vram
+        after = block(opt.step, a.steps)[0]
+        rows.append(((plain + after) / 2, other))
         sizes = [f.stat().st_size for f in sorted(run._store.objects.glob("*.mlrs"))][-a.steps:]
-        res(stage="block", plain_ms=plain, recorded_ms=other, added_percent=100 * (other / plain - 1), call_ms=other_host, optimizer_call_ms=plain_host,
+        res(stage="block", plain_ms=plain, plain_after_ms=after, recorded_ms=other, added_percent=100 * (2 * other / (plain + after) - 1), call_ms=other_host, optimizer_call_ms=plain_host,
             drain_s=drain, bytes_per_param=float(np.mean(sizes)) / params, misses=misses,
-            extra_vram_mb=(torch.cuda.max_memory_allocated() - vram) / 1e6)
+            extra_vram_mb=extra / 1e6)
         for step, state in want.items():
             t = now()
             got = R.Replay.open(path).restore(step)
@@ -173,7 +177,7 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--work", required=True)
     p.add_argument("--package", default=str(Path(__file__).resolve().parents[1]))
-    p.add_argument("--mode", choices=("gpu", "async", "none"), default="gpu")
+    p.add_argument("--mode", choices=("gpu", "light", "async", "none"), default="gpu")
     p.add_argument("--variant", choices=("bf16", "clip", "accum4", "fp32"), default="bf16")
     p.add_argument("--model", default="EleutherAI/pythia-160m")
     for name, value in (("batch", 8), ("seq", 512), ("warm", 10), ("steps", 10), ("blocks", 3)):

@@ -35,8 +35,8 @@ def main(a):
         class Model(torch.nn.Module):
             def __init__(self):
                 super().__init__()
-                self.e, self.o = torch.nn.Embedding(8000, 768), torch.nn.Linear(768, 8000, bias=False)
-                self.h = torch.nn.ModuleList(torch.nn.Linear(768, 768) for _ in range(35))
+                self.e, self.o = torch.nn.Embedding(4000, 512), torch.nn.Linear(512, 4000, bias=False)
+                self.h = torch.nn.ModuleList(torch.nn.Linear(512, 512) for _ in range(12))
 
             def forward(self, x):
                 h = self.e(x)
@@ -115,6 +115,9 @@ def main(a):
     run.restore(full, device="cuda")
     _reader.Reader.apply = launch
     res(stage="upload and kernel", ms=1000 * statistics.median(kernel), steps=len(kernel))
+    t = now()
+    report = run.verify()
+    res(stage="verify", device="cuda", steps=len(report) - 1, seconds=now() - t, valid=all(x["valid"] for x in report))
     run.restore(2)
     torch.cuda.synchronize()
     t = now()
@@ -122,6 +125,23 @@ def main(a):
         train(step, opt.step)
     torch.cuda.synchronize()
     res(stage="train again", steps=a.steps, seconds_per_step=(now() - t) / a.steps, exact=live() == want[full])
+    shutil.rmtree(path)
+
+    # The same steps without their gradients: train_step computes them again, every state is compared
+    run = R.Replay.create(path, opt, names, level="adaptive", checkpoint_interval=0, start_step=full)
+    with run.gpu_writer(gradient=False) as writer:
+        for step in range(full, full + a.steps):
+            train(step, writer.record)
+    want = live()
+    sizes = [f.stat().st_size for f in run._store.objects.glob("*.mlrs")][1:]
+    t = now()
+    run.recompute(full, train_step=train)
+    start = now() - t
+    t = now()
+    run.recompute(train_step=lambda number: train(number - 1, lambda: None))
+    torch.cuda.synchronize()
+    res(stage="recompute", steps=a.steps, seconds=now() - t, of_it_the_start=start, bytes_per_step=float(np.median(sizes)), exact=live() == want)
+    shutil.rmtree(path)
 
 
 if __name__ == "__main__":
