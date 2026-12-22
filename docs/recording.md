@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | Direct | `run.record()` | every returned step must already be on disk |
 | Background | `run.async_writer()` | the model is on the CPU, or the optimizer is not a fused AdamW |
-| From the GPU | `run.gpu_writer()` | fused AdamW with all parameters on one CUDA device |
+| From the GPU | `run.gpu_writer()` | fused AdamW with all parameters on one CUDA device, none of them empty |
 
 [Getting started](getting-started.md) shows the direct way.
 

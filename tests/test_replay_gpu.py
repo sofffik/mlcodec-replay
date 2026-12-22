@@ -352,6 +352,35 @@ def test_the_gpu_finds_values_that_are_not_finite(tmp_path):
     assert "non-finite a.weight/" in reports[0][5]["reason"]
 
 
+def test_the_first_value_that_is_not_finite_has_the_same_name(tmp_path):
+    """The moments of the first tensor appear in the same step as an infinite weight of the second one."""
+    a, b = (torch.nn.Parameter(torch.full((50,), x, device="cuda")) for x in (1., -3e38))
+    opt = torch.optim.AdamW([dict(params=[a]), dict(params=[b], lr=1e38)], lr=1e-3, weight_decay=0., fused=True)
+    run = R.Replay.create(tmp_path / "run", opt, level="adaptive", checkpoint_interval=0)
+    for i in range(4):
+        a.grad, b.grad = torch.full((50,), 1. if i else 1e25, device="cuda"), torch.ones(50, device="cuda")
+        run.record()
+    reports = [run.verify()]
+    run._store.device = None
+    assert reports[0] == run.verify() and "non-finite" in reports[0][1]["reason"]
+
+
+def test_refuses_empty_parameters_and_unknown_devices(tmp_path):
+    ps = [torch.nn.Parameter(torch.ones(n, device="cuda")) for n in (9, 0)]
+    opt = torch.optim.AdamW(ps, fused=True)
+    run = R.Replay.create(tmp_path / "run", opt, level="adaptive")
+    with pytest.raises(ValueError, match="no elements"):
+        with run.gpu_writer():
+            pass
+    for p in ps:
+        p.grad = torch.ones_like(p)
+    run.record()
+    for device in ("nonsense", "meta"):
+        with pytest.raises(ValueError, match="device"):
+            run.restore(1, device=device)
+    assert run.restore(1, device="cuda")["p0.0"]["w"].size == 9
+
+
 def test_a_wrong_gpu_does_not_count(tmp_path, monkeypatch):
     from mlcodec_replay._gpu import _reader
     model, opt, run, want = recorded(tmp_path, 5, checkpoint_interval=0)

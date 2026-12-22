@@ -569,6 +569,14 @@ class Replay:
         """
         self._require_idle()
         usual = self._store.device
+        if device is not None and str(device) != "cpu":
+            import torch
+            try:
+                known = torch.device(device).type == "cuda"
+            except (RuntimeError, TypeError):
+                known = False
+            if not known:
+                raise ValueError("device must be a CUDA device or \"cpu\", not %r" % (device,))
         if device is not None:
             self._store.device = None if str(device) == "cpu" else device
         try:

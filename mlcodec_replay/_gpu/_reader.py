@@ -191,7 +191,7 @@ class Digests:
         self.start(state)
 
     def start(self, state):
-        self.order = [(name, key) for name, parts in state.items() for key in parts]
+        self.names = list(state)
         self.odd = {(name, key) for name, parts in state.items() for key, a in parts.items() if not np.isfinite(a).all()}
         self.sums = {}
         for name, parts in state.items():
@@ -207,8 +207,6 @@ class Digests:
         for i, _ in job.expected:
             name = reader.names[i]
             for k, key in enumerate(KEYS):
-                if (name, key) not in self.sums:
-                    self.order.append((name, key))
                 self.sums[name, key] = [name, key, reader.shapes[i], "<f4", int(out[i, k])]
                 (self.odd.add if out[i, 5 + k] else self.odd.discard)((name, key))
             self._set(name, "step", job.steps[i].shape, job.steps[i])
@@ -217,8 +215,8 @@ class Digests:
         return digest_of(step, settings, [self.sums[key] for key in sorted(self.sums)])
 
     def not_finite(self):
-        """The first array with a value that is not finite, or None."""
-        return next((key for key in self.order if key in self.odd), None) if self.odd else None
+        """The first array with a value that is not finite, in the order of the CPU, or None."""
+        return next(((name, key) for name in self.names for key in KEYS + ("step",) if (name, key) in self.odd), None) if self.odd else None
 
 
 class StepFailed(Exception):

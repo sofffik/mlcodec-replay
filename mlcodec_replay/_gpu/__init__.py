@@ -87,6 +87,9 @@ def supported(run):
         return "the optimizer must be AdamW(fused=True), or Adam(fused=True) without weight decay"
     if len({p.device for p in params}) != 1 or params[0].device.type != "cuda":
         return "all parameters must be on one CUDA device"
+    empty = [name for name, p in run._names if not p.numel()]
+    if empty:
+        return "parameter %s has no elements: leave it out of the optimizer, or use record() or async_writer()" % empty[0]
     return None
 
 
