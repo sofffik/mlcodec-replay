@@ -259,7 +259,7 @@ def follow(state, paths, device, threads=None, seen=None):
                 if job is None:
                     finish(0)
                     state = load_step(path, reader.pull() if state is None else state, threads)
-            except (DecodeError, OSError) as exc:
+            except (DecodeError, OSError, ValueError, TypeError, KeyError, OverflowError) as exc:    # what damage can cause
                 finish(0)
                 raise StepFailed(number, str(exc)) from exc
             if job is None:
@@ -279,17 +279,19 @@ def follow(state, paths, device, threads=None, seen=None):
         return reader.pull() if state is None else state
 
 
-def explain(state, paths, position, device, threads, decode):
+def explain(state, paths, position, device, threads, decode, entry=None):
     """After StepFailed: the CPU applies this one step to the confirmed state before it. decode(state) raises the reason. If it
-    does not, the file is fine and the GPU is wrong."""
-    decode(follow(state, paths[:position], device, threads))
+    does not, the digest in entry (step, digest, settings) decides. If that is right too, the GPU is wrong."""
+    after = decode(follow(state, paths[:position], device, threads))
+    if entry is not None and Digests(after, threads).digest(entry[0], entry[2]) != entry[1]:
+        raise DecodeError("history checksum mismatch at step %d" % entry[0])
     raise RuntimeError("the CPU reads a step that the GPU could not confirm")
 
 
 def inspect(state, entries, paths, device, threads, decode):
     """Check a full state and the steps after it. entries: (step, digest, settings), the first one for the state itself.
     decode(i, state) reads step i on the CPU. Returns a reason or None for every entry, and whether the chain broke."""
-    digests, found, broken = Digests(state, threads), [], False
+    digests, found, failed = Digests(state, threads), [], None
 
     class Wrong(Exception):
         pass
@@ -297,7 +299,6 @@ def inspect(state, entries, paths, device, threads, decode):
     def one():
         step, digest, settings = entries[len(found)]
         if digests.digest(step, settings) != digest:
-            found.append("history checksum mismatch at step %d" % step)
             raise Wrong
         odd = digests.not_finite()
         found.append(None if odd is None else "non-finite %s/%s at step %d" % (*odd, step))
@@ -311,14 +312,17 @@ def inspect(state, entries, paths, device, threads, decode):
     try:
         one()
         follow(state, paths, device, threads, seen)
-    except Wrong:
-        broken = True
+    except Wrong:                                    # also a step written on the CPU, whose checksums the GPU cannot compute
+        failed = len(found)
     except StepFailed as exc:
-        broken, position = True, exc.position
+        failed = exc.position + 1
+    if failed == 0:
+        found.append("history checksum mismatch at step %d" % entries[0][0])
+    elif failed is not None:
         try:
-            explain(state, paths, position, device, threads, lambda before: decode(position + 1, before))
+            explain(state, paths, failed - 1, device, threads, lambda before: decode(failed, before), entries[failed])
         except DecodeError as reason:
             found.append(str(reason))
-    if broken:
+    if failed is not None:
         found += ["broken history before step %d" % step for step, *_ in entries[len(found):]]
     return found

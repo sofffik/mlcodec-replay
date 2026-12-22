@@ -327,6 +327,16 @@ class Store:
             explain(state, paths, position, self.device, threads,
                     lambda before: self._decode(branch, rows[position + 1], before, threads))
 
+    def _name_damage(self, db, branch, rows, state, threads):
+        """The GPU cannot check single steps that the CPU wrote. After a wrong final state, find the damaged one."""
+        from ._gpu._reader import inspect
+        entries = [(number, *db.execute("SELECT digest, settings FROM nodes WHERE id=?", (node,)).fetchone()) for number, node, _ in rows]
+        reasons = inspect(state, entries, [self._path(node, False) for _, node, _ in rows[1:]], self.device, threads,
+                          lambda i, before: self._decode(branch, rows[i], before, threads))
+        for reason in reasons:
+            if reason is not None and reason.startswith("cannot read step"):
+                raise DecodeError(reason)
+
     def _checked(self, state, step, target):
         if self.fingerprint(state, step, target["settings"]) != target["digest"]:
             raise DecodeError("history checksum mismatch at step %d" % step)
@@ -340,13 +350,16 @@ class Store:
         if self.device is not None and self.version >= 3 and len(rows) > _GPU_STEPS:
             try:
                 after = self._follow(branch, rows, state, threads)
+                try:
+                    return self._checked(after, step, target)
+                except DecodeError:
+                    self._name_damage(db, branch, rows, state, threads)
+                    raise
             except DecodeError:                      # damaged data, confirmed by the CPU
                 raise
             except Exception as exc:                 # no video memory, for example
                 warnings.warn("Replay: going back on the GPU failed (%s: %s). The CPU repeats it."
                               % (type(exc).__name__, exc), RuntimeWarning, stacklevel=4)
-            else:
-                return self._checked(after, step, target)
         for row in rows[1:]:
             state = self._decode(branch, row, state, threads)
         return self._checked(state, step, target)

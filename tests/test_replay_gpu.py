@@ -1,5 +1,8 @@
 """Recording from a CUDA device. Every step must be restored exactly by the CPU reader."""
 import contextlib
+import hashlib
+import json
+import struct
 import warnings
 
 import numpy as np
@@ -298,6 +301,40 @@ def test_the_gpu_finds_damage_like_the_cpu(tmp_path, monkeypatch):
     files[-1].unlink()                               # now the tip is lost as well
     resumed = R.Replay.resume(tmp_path / "run", opt, model.named_parameters())
     assert resumed.step == 9 and "step 10" in resumed.recovery.reason and bits(model, opt) == want[9]
+
+
+@pytest.mark.parametrize("gpu", [True, False])
+def test_damage_behind_a_valid_header_has_the_same_words(tmp_path, gpu):
+    """A changed constant or stream head. In steps that the CPU wrote only the digest of the state shows a changed constant."""
+    model, opt, run = setup(tmp_path, checkpoint_interval=0)
+    with run.gpu_writer() if gpu else contextlib.nullcontext(run) as writer:
+        for step in range(1, 7):
+            backward(model, opt, step)
+            writer.record()
+    cuda, path = run._store.device, sorted(run._store.objects.glob("*.mlrs"))[2]
+    good = path.read_bytes()
+    size = struct.unpack_from("<I", good, 8)[0]
+    header, body = json.loads(good[12:12 + size]), good[20 + size:]
+    place = next(t["parts"]["g"][0] for t in header["tensors"] if t["codecs"]["g"] == "stream" and t.get("rows"))
+    changed = json.loads(good[12:12 + size])
+    changed["groups"][0]["scalars"][2] = "0x1p-3"
+    cases = [(changed, body)]
+    for at in (0, 1, 8, 16, 24, 32):                 # every field of the stream head
+        cases.append((header, body[:place + at] + bytes([body[place + at] ^ 2]) + body[place + at + 1:]))
+    for head, data in cases:
+        text = json.dumps(head, separators=(",", ":")).encode()
+        path.write_bytes(good[:8] + struct.pack("<I", len(text)) + text + hashlib.blake2b(text, digest_size=8).digest() + data)
+        errors, reports = [], []
+        for device in (None, cuda):
+            run._store.device = device
+            with warnings.catch_warnings():
+                warnings.simplefilter("error")
+                with pytest.raises(R.DecodeError) as error:
+                    run.restore(6)
+                errors.append(str(error.value))
+                reports.append(run.verify())
+        assert errors[0] == errors[1] and "step 3" in errors[0]
+        assert reports[0] == reports[1] and [x["step"] for x in reports[0] if not x["valid"]] == [3, 4, 5, 6]
 
 
 def test_the_gpu_finds_values_that_are_not_finite(tmp_path):
