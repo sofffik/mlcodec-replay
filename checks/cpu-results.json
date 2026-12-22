@@ -1,0 +1,236 @@
+{
+  "digits": {
+    "versions": {
+      "mlcodec-replay": "1.1.0",
+      "torch": "2.14.1+cpu",
+      "numpy": "2.3.5",
+      "scikit-learn": "1.8.0"
+    },
+    "dataset": "sklearn.datasets.load_digits",
+    "seed": 837,
+    "split": {
+      "train": 1077,
+      "validation": 360,
+      "test": 360
+    },
+    "injected_gradient_fault": 41,
+    "attempt_losses": [
+      0.30435487627983093,
+      0.30435487627983093
+    ],
+    "recovery_step": 40,
+    "retry_lr": 0.003,
+    "start": 90,
+    "end": 130,
+    "baseline_lr": 0.006,
+    "baseline_validation_loss": 0.20277845859527588,
+    "trial_validation_losses": {
+      "0.001": 0.24283786118030548,
+      "0.003": 0.21252289414405823,
+      "0.006": 0.20277845859527588,
+      "0.012": 0.18330523371696472,
+      "0.024": 0.1523454487323761
+    },
+    "selected_lr": 0.024,
+    "test_correct": 349,
+    "test_accuracy": 0.9694444444444444,
+    "restored_test_logits_byte_identical": true,
+    "storage": {
+      "disk_bytes": 6690668,
+      "index_bytes": 1085440,
+      "object_bytes": 5605228,
+      "raw_bytes": 19072136,
+      "estimated": false,
+      "unique_nodes": 331,
+      "shared_nodes": 91,
+      "shared_references": 587,
+      "hardlink_bytes": 692238,
+      "ratio": 2.8505578217302068
+    }
+  },
+  "soak": {
+    "torch": "2.14.1+cpu",
+    "numpy": "2.3.5",
+    "package": "1.1.0",
+    "device": "cpu",
+    "threads": 1,
+    "optimizer": "AdamW",
+    "checkpoint_interval": 50,
+    "parameters": 11777,
+    "batch_size": 64,
+    "steps": 1000,
+    "crash_during_step": 500,
+    "resumed_step": 499,
+    "states_verified_including_initial": 1001,
+    "byte_identical_updates": 1000,
+    "equal_training_context_steps": [
+      499,
+      1000
+    ],
+    "branch_retry_from": 995,
+    "branch_matches": true,
+    "initial_validation_mse": 0.2840586006641388,
+    "final_validation_mse": 0.006135374307632446,
+    "main_storage_before_branch": {
+      "disk_bytes": 63466051,
+      "index_bytes": 17100800,
+      "object_bytes": 46365251,
+      "raw_bytes": 141403140,
+      "estimated": false,
+      "unique_nodes": 1001,
+      "shared_nodes": 0,
+      "shared_references": 0,
+      "hardlink_bytes": 0,
+      "ratio": 2.228012264383678
+    },
+    "elapsed_seconds": {
+      "plain_updates": 1.2857793620096345,
+      "recorded_updates": 10.284911886999907,
+      "resume": 0.8614260810009,
+      "verify": 1.6250904970002011
+    }
+  },
+  "transformer_sync": {
+    "package": "1.1.0",
+    "torch": "2.14.1+cpu",
+    "numpy": "2.3.5",
+    "device": "cpu",
+    "threads": 2,
+    "optimizer": "AdamW",
+    "precision": "FP32",
+    "writer": "sync",
+    "parameters": 10524160,
+    "batch_size": 4,
+    "tokens_per_sequence": 32,
+    "steps": 6,
+    "resumed_step": 3,
+    "byte_identical_updates": 6,
+    "equal_training_context_steps": [
+      3,
+      6
+    ],
+    "states_verified_including_initial": 7,
+    "cross_entropy": [
+      6.98079252243042,
+      6.915711879730225,
+      6.966711044311523,
+      6.69758415222168,
+      6.7365264892578125,
+      6.922865867614746
+    ],
+    "storage": {
+      "disk_bytes": 250149693,
+      "index_bytes": 163840,
+      "object_bytes": 249985853,
+      "raw_bytes": 799837336,
+      "estimated": false,
+      "unique_nodes": 7,
+      "shared_nodes": 0,
+      "shared_references": 0,
+      "hardlink_bytes": 0,
+      "ratio": 3.1974348095642076
+    },
+    "elapsed_seconds": [
+      {
+        "create": 0.09964388399930613,
+        "plain_updates": 0.6605778330012981,
+        "recorded_updates": 4.511225520000153,
+        "resume": 0.8411413670000911,
+        "verify": 1.6694543989997328
+      },
+      {
+        "create": 0.19364426600077422,
+        "plain_updates": 0.7343165660004161,
+        "recorded_updates": 4.582639484000538,
+        "resume": 0.9035153220011125,
+        "verify": 1.6807526249995135
+      },
+      {
+        "create": 0.1810867069998494,
+        "plain_updates": 0.6866687790043216,
+        "recorded_updates": 4.820861013999092,
+        "resume": 0.8597941799998807,
+        "verify": 1.863754770000014
+      }
+    ],
+    "median_seconds": {
+      "create": 0.1810867069998494,
+      "plain_updates": 0.6866687790043216,
+      "recorded_updates": 4.582639484000538,
+      "resume": 0.8597941799998807,
+      "verify": 1.6807526249995135
+    }
+  },
+  "transformer_background": {
+    "package": "1.1.0",
+    "torch": "2.14.1+cpu",
+    "numpy": "2.3.5",
+    "device": "cpu",
+    "threads": 2,
+    "optimizer": "AdamW",
+    "precision": "FP32",
+    "writer": "async (max_pending=2)",
+    "parameters": 10524160,
+    "batch_size": 4,
+    "tokens_per_sequence": 32,
+    "steps": 6,
+    "resumed_step": 3,
+    "byte_identical_updates": 6,
+    "equal_training_context_steps": [
+      3,
+      6
+    ],
+    "states_verified_including_initial": 7,
+    "cross_entropy": [
+      6.98079252243042,
+      6.915711879730225,
+      6.966711044311523,
+      6.69758415222168,
+      6.7365264892578125,
+      6.922865867614746
+    ],
+    "storage": {
+      "disk_bytes": 250149693,
+      "index_bytes": 163840,
+      "object_bytes": 249985853,
+      "raw_bytes": 799837336,
+      "estimated": false,
+      "unique_nodes": 7,
+      "shared_nodes": 0,
+      "shared_references": 0,
+      "hardlink_bytes": 0,
+      "ratio": 3.1974348095642076
+    },
+    "elapsed_seconds": [
+      {
+        "create": 0.20241262399940751,
+        "plain_updates": 0.712495410003612,
+        "recorded_updates": 3.276642845999959,
+        "resume": 0.9752836810002918,
+        "verify": 1.673545417999776
+      },
+      {
+        "create": 0.1790387130004092,
+        "plain_updates": 0.6610787219997292,
+        "recorded_updates": 4.078394832000413,
+        "resume": 0.8122795939998468,
+        "verify": 1.7857998839990614
+      },
+      {
+        "create": 0.16848642299919447,
+        "plain_updates": 0.5564124339998671,
+        "recorded_updates": 3.4841642760002287,
+        "resume": 0.8413813730003312,
+        "verify": 1.8255318490009813
+      }
+    ],
+    "median_seconds": {
+      "create": 0.1790387130004092,
+      "plain_updates": 0.6610787219997292,
+      "recorded_updates": 3.4841642760002287,
+      "resume": 0.8413813730003312,
+      "verify": 1.7857998839990614
+    }
+  },
+  "transformer_relative_elapsed_reduction": 0.2397036057135714
+}

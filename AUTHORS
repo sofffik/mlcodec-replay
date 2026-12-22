@@ -1,0 +1,10 @@
+mlcodec: lossless compression for machine-learning models
+
+Author and copyright holder:
+  Sofia Budman
+
+Design and implementation of the fdl4 and fdli coders, the mlcodec package, its file formats, the GGUF repo
+mode, the tests, the benchmarks and the research in research/ (2026).
+
+AI assistance (Claude, Anthropic) was used for parts of the implementation, testing and measurement,
+under the author's direction.

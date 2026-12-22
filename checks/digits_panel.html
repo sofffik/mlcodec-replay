@@ -1,0 +1,122 @@
+<!-- Example extension to the standalone Replay Studio 1.1 report.
+     Copyright (c) 2026 Sofia Budman. PolyForm Noncommercial 1.0.0 (LICENSE.md). -->
+<style>
+#digitPanel{margin-top:18px;padding:0;overflow:hidden}
+#digitPanel .dg-top{padding:18px 22px;gap:16px;background:#162d43;color:white}
+.dg-top h2{font-size:20px}.dg-top p{font-size:13px;color:#c4d3df;margin-top:3px}
+#dg-test{font-size:21px;color:#99f0d5;font-weight:650;line-height:1.25}
+#dg-test small{font-weight:450;color:#d1ddeb;margin-top:3px}
+.dg-detail{display:grid;grid-template-columns:185px 1fr;gap:28px;padding:20px 22px 14px}
+#dg-trace{display:block;width:100%;height:100px;margin:8px 0 0;overflow:visible}
+.dg-detail div{min-width:0}.dg-detail h3{font-size:14px;font-weight:620}
+#dg-picture{display:block;width:100px;height:100px;image-rendering:pixelated;background:#162d43;margin:0 auto;border-radius:10px}
+.dg-left{text-align:center;border-right:1px solid var(--line);padding-right:20px}
+#dg-answer{font-size:20px;font-weight:660;letter-spacing:-.4px;margin:6px 0 2px}
+#dg-prob{font-weight:670;color:#00745d;font-size:19px;font-variant-numeric:tabular-nums}
+#dg-step{font-weight:600;min-width:65px}#dg-seek{width:100%;margin:0;padding:0;accent-color:var(--green);cursor:pointer}
+#dg-keys{display:grid;grid-template-columns:repeat(10,1fr);gap:8px;margin:0 22px 18px}
+#dg-keys button{background:#f4f7fa;padding:6px;display:flex;align-items:center;justify-content:center;gap:8px;color:#496178}
+#dg-keys button[aria-pressed=true]{background:#e2f7f1;color:#005d4d;border-color:#00846d;box-shadow:inset 0 0 0 1px #00846d}
+#dg-keys canvas{width:32px;height:32px;image-rendering:pixelated;border-radius:4px}
+#dg-jumps{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px}
+#dg-jumps button{padding:5px 10px;font-size:12px}
+#dg-credit{padding:0 22px 14px;font-size:11px;color:var(--grey)}
+#dg-credit a{color:inherit}#dg-explain{margin-top:6px}
+@media(max-width:800px){#dg-keys{grid-template-columns:repeat(5,1fr)}.dg-detail{grid-template-columns:140px 1fr;gap:18px}}
+@media(max-width:580px){.dg-detail{grid-template-columns:1fr;gap:12px;padding:14px}.dg-left{display:flex;align-items:center;text-align:left;border:0;gap:14px;padding:0}
+#dg-picture{width:72px;height:72px;margin:0}#dg-answer{margin:0}#dg-keys{margin:0 14px 14px;gap:5px}#dg-keys button{gap:4px;padding:4px}
+#dg-keys canvas{width:26px;height:26px}#dg-credit{padding:0 14px 14px}#digitPanel .dg-top{padding:15px;gap:12px}.dg-top h2{font-size:18px}
+#dg-test{font-size:18px}.dg-detail h3{font-size:13px}#dg-trace{height:80px}}
+</style>
+<section id="digitPanel" class="card" aria-label="Прогнозы на рукописных цифрах">
+  <div class="row dg-top">
+    <div><h2>Как менялся прогноз сети</h2><p>Выберите цифру и передвиньте ползунок. Каждый прогноз получен из сохранённых весов.</p></div>
+    <div id="dg-test"><span></span><small>Лучшая ветка на тестовой выборке</small></div>
+  </div>
+  <div class="dg-detail">
+    <div class="dg-left">
+      <canvas width="8" height="8" id="dg-picture" role="img"></canvas>
+      <div><p id="dg-answer"></p><p class="sub" id="dg-score"></p></div>
+    </div>
+    <div>
+      <div class="row"><h3 id="dg-label"></h3><span id="dg-prob"></span></div>
+      <svg id="dg-trace" role="img" aria-label="Вероятность правильного класса по шагам"></svg>
+      <input id="dg-seek" type="range" min="0" aria-label="Посмотреть прогноз на другом шаге">
+      <div id="dg-jumps"><span id="dg-step"></span><button id="dg-init">Начало</button><button id="dg-fault">До сбоя</button><button id="dg-tune">Начало подбора</button><button id="dg-best" class="primary">Лучшая ветка</button></div>
+      <p class="sub" id="dg-explain"></p>
+    </div>
+  </div>
+  <div id="dg-keys" role="group" aria-label="Выбрать пример из валидационной выборки"></div>
+  <p id="dg-credit">Показан один пример каждого класса из валидационной выборки. Данные 8 × 8, с изменённой палитрой и масштабом ·
+    E. Alpaydin, C. Kaynak (1998), <a href="https://doi.org/10.24432/C50P49">Optical Recognition of Handwritten Digits</a>, UCI via scikit-learn ·
+    <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></p>
+</section>
+<script>
+(() => {
+  const sample=/*DIGITS*/null;
+  const by=id=>document.getElementById(id);
+  const panel=by("digitPanel"), slider=by("dg-seek"), selector=by("branch"), number=by("number");
+  by("stats").before(panel);
+  document.title="MLCodec Replay · Распознавание цифр";
+  document.querySelector("h1").textContent="Рукописные цифры";
+  const percent=x=>(x*100).toLocaleString("ru-RU",{minimumFractionDigits:1,maximumFractionDigits:1})+" %";
+  by("dg-test").firstElementChild.textContent=sample.correct+" из "+sample.total+" · "+percent(sample.correct/sample.total);
+  const paint=(canvas,d)=>{
+    const ctx=canvas.getContext("2d");
+    sample.images[d].forEach((v,i)=>{
+      ctx.fillStyle="rgb("+[22+13*v,45+13*v,67+11*v].join(",")+")";
+      ctx.fillRect(i%8,Math.floor(i/8),1,1)
+    });
+  };
+  let digit=8;
+  const buttons=sample.images.map((_,i)=>{
+    const key=document.createElement("button"), image=document.createElement("canvas");
+    image.width=image.height=8; image.setAttribute("aria-hidden","true"); paint(image,i);
+    key.append(image,String(i)); key.setAttribute("aria-label","Цифра "+i);
+    key.onclick=()=>{digit=i; update()};
+    by("dg-keys").append(key); return key
+  });
+  function graph(trace,step){
+    const svg=by("dg-trace"), w=svg.clientWidth, h=svg.clientHeight;
+    if(!w || !h)return;
+    const X=i=>4+(w-8)*i/(trace.length-1),Y=i=>5+(h-12)*(1-trace[i][digit][2]);
+    const line=trace.map((s,i)=>(i?"L":"M")+X(i)+" "+Y(i)).join(" ");
+    const marks=[sample.fault-1,sample.anchor].filter(i=>i<trace.length)
+      .map(i=>'<path d="M'+X(i)+' 3V'+h+'" stroke="#91a4ba" stroke-dasharray="3 4"/>').join("");
+    svg.innerHTML='<path d="M4 '+(h-7)+'H'+(w-4)+'" stroke="#dbe5ed"/>'+marks+
+      '<path d="'+line+' V'+(h-7)+' H4Z" fill="#d7f3eb" opacity=".75"/>'+
+      '<path d="'+line+'" fill="none" stroke="#007c65" stroke-width="2.5" stroke-linejoin="round"/>'+
+      '<path d="M'+X(step)+' 2V'+h+'" stroke="#007c65" stroke-dasharray="3 3"/>'+
+      '<circle cx="'+X(step)+'" cy="'+Y(step)+'" r="5" fill="#007c65" stroke="white" stroke-width="2"/>'
+  }
+  function update(){
+    const trace=sample.traces[selector.value], step=Number(by("range").value);
+    slider.max=trace.length-1; slider.value=step;
+    const [prediction,confidence,truth]=trace[step][digit];
+    paint(by("dg-picture"),digit);
+    by("dg-picture").setAttribute("aria-label","Рукописная цифра "+digit);
+    by("dg-answer").textContent="Прогноз · "+prediction;
+    by("dg-answer").style.color=prediction===digit?"#007c65":"#a0430e";
+    by("dg-score").textContent="Уверенность "+percent(confidence);
+    by("dg-prob").textContent=percent(truth);
+    by("dg-label").textContent="Вероятность верной цифры "+digit;
+    by("dg-step").textContent="Шаг "+step;
+    by("dg-explain").textContent=step<sample.fault-1?"На шаге 0 веса ещё случайные.":
+      step===sample.fault-1?"Перед шагом "+sample.fault+" сохранено это состояние. Replay отклонил бесконечный градиент и создал новую ветку.":
+      step<sample.anchor?"После сбоя Replay повторил шаг с вдвое меньшей скоростью обучения.":
+      "С шага "+sample.anchor+" сравниваются пять скоростей обучения. Победителя выбрали по ошибке на валидационной выборке.";
+    by("dg-tune").disabled=trace.length<=sample.anchor;
+    buttons.forEach((b,i)=>b.setAttribute("aria-pressed",String(i===digit)));
+    graph(trace,step)
+  }
+  const jump=i=>{number.value=i; number.dispatchEvent(new Event("change"))};
+  slider.oninput=()=>jump(slider.value);
+  by("dg-init").onclick=()=>jump(0);
+  by("dg-fault").onclick=()=>jump(sample.fault-1);
+  by("dg-tune").onclick=()=>jump(sample.anchor);
+  by("dg-best").onclick=()=>{selector.value=sample.winner;selector.dispatchEvent(new Event("change"))};
+  new MutationObserver(update).observe(by("step"),{childList:true,subtree:true,characterData:true});
+  new ResizeObserver(update).observe(by("dg-trace"));
+  update()
+})();
+</script>

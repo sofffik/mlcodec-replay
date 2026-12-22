@@ -1,0 +1,118 @@
+{
+  "description": "Local CPU timing. Installed baseline mlcodec-replay 1.0.0. Same weights, state checksums and training inputs across modes within each workload. Elapsed time includes training and publication.",
+  "source": "benchmarks/replay_policy.py",
+  "workloads": [
+    {
+      "torch": "2.14.1+cpu",
+      "args": {
+        "width": 128,
+        "steps": 32,
+        "group": 8,
+        "repeats": 7,
+        "baseline": true
+      },
+      "bytes": {
+        "default": 4355963,
+        "adaptive": 4068524,
+        "grouped": 4068524,
+        "installed": 4351867
+      },
+      "elapsed_ms": {
+        "default": [
+          253.922,
+          349.279,
+          408.386,
+          259.76,
+          277.578,
+          237.385,
+          250.828
+        ],
+        "adaptive": [
+          268.74,
+          320.704,
+          272.057,
+          256.865,
+          246.717,
+          247.525,
+          245.02
+        ],
+        "grouped": [
+          461.673,
+          209.873,
+          215.046,
+          190.931,
+          180.35,
+          221.134,
+          186.206
+        ],
+        "installed": [
+          263.791,
+          272.914,
+          250.716,
+          238.617,
+          229.772,
+          226.23,
+          247.922
+        ]
+      },
+      "median_ms": {
+        "default": 259.76,
+        "adaptive": 256.865,
+        "grouped": 209.873,
+        "installed": 247.922
+      }
+    },
+    {
+      "torch": "2.14.1+cpu",
+      "args": {
+        "width": 512,
+        "steps": 16,
+        "group": 8,
+        "repeats": 5,
+        "baseline": true
+      },
+      "bytes": {
+        "default": 30957161,
+        "adaptive": 30857933,
+        "grouped": 30857933,
+        "installed": 30953065
+      },
+      "elapsed_ms": {
+        "default": [
+          721.299,
+          878.905,
+          643.858,
+          579.218,
+          580.042
+        ],
+        "adaptive": [
+          785.28,
+          602.005,
+          586.88,
+          584.218,
+          897.015
+        ],
+        "grouped": [
+          588.667,
+          895.444,
+          543.884,
+          576.378,
+          607.995
+        ],
+        "installed": [
+          827.141,
+          658.479,
+          564.236,
+          783.429,
+          828.424
+        ]
+      },
+      "median_ms": {
+        "default": 643.858,
+        "adaptive": 602.005,
+        "grouped": 588.667,
+        "installed": 783.429
+      }
+    }
+  ]
+}

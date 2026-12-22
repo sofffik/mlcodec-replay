@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=61", "wheel", "ziglang; sys_platform == 'win32'"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mlcodec-replay"
+version = "1.3.0"
+description = "Lossless per-step training checkpoints for AdamW, Adam and SGD"
+readme = "README.md"
+requires-python = ">=3.8"
+dependencies = ["numpy"]
+authors = [{ name = "Sofia Budman" }]
+license = { text = "PolyForm-Noncommercial-1.0.0; commercial use needs a written licence (see LICENSE.md)" }
+
+[project.scripts]
+mlcodec-replay = "mlcodec_replay.__main__:main"
+
+[project.urls]
+Source = "https://github.com/sofffik/mlcodec"
+Issues = "https://github.com/sofffik/mlcodec/issues"
+
+[project.optional-dependencies]
+torch = ["torch"]
+
+[tool.setuptools]
+packages = ["mlcodec_replay"]
+license-files = ["LICENSE.md", "COMMERCIAL.md", "AUTHORS"]
+
+[tool.setuptools.package-data]
+mlcodec_replay = ["_lib/*"]

@@ -1,0 +1,433 @@
+{
+  "baseline": "1.1.0",
+  "candidate": "1.2.0",
+  "adaptive": true,
+  "transformer": {
+    "runs": [
+      {
+        "package": "1.1.0",
+        "torch": "2.14.1+cpu",
+        "numpy": "2.3.5",
+        "device": "cpu",
+        "threads": 2,
+        "optimizer": "AdamW",
+        "precision": "FP32",
+        "writer": "sync",
+        "parameters": 10524160,
+        "batch_size": 4,
+        "tokens_per_sequence": 32,
+        "steps": 6,
+        "resumed_step": 3,
+        "byte_identical_updates": 6,
+        "equal_training_context_steps": [
+          3,
+          6
+        ],
+        "states_verified_including_initial": 7,
+        "cross_entropy": [
+          6.98079252243042,
+          6.915711879730225,
+          6.966711044311523,
+          6.69758415222168,
+          6.7365264892578125,
+          6.922865867614746
+        ],
+        "storage": {
+          "disk_bytes": 250149693,
+          "index_bytes": 163840,
+          "object_bytes": 249985853,
+          "raw_bytes": 799837336,
+          "estimated": false,
+          "unique_nodes": 7,
+          "shared_nodes": 0,
+          "shared_references": 0,
+          "hardlink_bytes": 0,
+          "ratio": 3.1974348095642076
+        },
+        "elapsed_seconds": [
+          {
+            "create": 0.16853103400353575,
+            "plain_updates": 0.6890390180014947,
+            "recorded_updates": 5.1985292920035135,
+            "resume": 1.0294307919975836,
+            "verify": 2.0900998510005593
+          },
+          {
+            "create": 0.2117940650023229,
+            "plain_updates": 0.919728334996762,
+            "recorded_updates": 5.25029020799775,
+            "resume": 1.3768384430004517,
+            "verify": 1.7140722869989986
+          },
+          {
+            "create": 0.17481045599924983,
+            "plain_updates": 0.7477030369955173,
+            "recorded_updates": 5.358365656997194,
+            "resume": 0.8595067189999099,
+            "verify": 1.7189673640023102
+          }
+        ],
+        "median_seconds": {
+          "create": 0.17481045599924983,
+          "plain_updates": 0.7477030369955173,
+          "recorded_updates": 5.25029020799775,
+          "resume": 1.0294307919975836,
+          "verify": 1.7189673640023102
+        }
+      },
+      {
+        "package": "1.2.0",
+        "torch": "2.14.1+cpu",
+        "numpy": "2.3.5",
+        "device": "cpu",
+        "threads": 2,
+        "optimizer": "AdamW",
+        "precision": "FP32",
+        "writer": "sync",
+        "parameters": 10524160,
+        "batch_size": 4,
+        "tokens_per_sequence": 32,
+        "steps": 6,
+        "resumed_step": 3,
+        "byte_identical_updates": 6,
+        "equal_training_context_steps": [
+          3,
+          6
+        ],
+        "states_verified_including_initial": 7,
+        "cross_entropy": [
+          6.98079252243042,
+          6.915711879730225,
+          6.966711044311523,
+          6.69758415222168,
+          6.7365264892578125,
+          6.922865867614746
+        ],
+        "storage": {
+          "disk_bytes": 251357855,
+          "index_bytes": 163840,
+          "object_bytes": 251194015,
+          "raw_bytes": 799837336,
+          "estimated": false,
+          "unique_nodes": 7,
+          "shared_nodes": 0,
+          "shared_references": 0,
+          "hardlink_bytes": 0,
+          "ratio": 3.1820662059675837
+        },
+        "elapsed_seconds": [
+          {
+            "create": 0.18671561700102757,
+            "plain_updates": 0.6062975009990623,
+            "recorded_updates": 3.316901352995046,
+            "resume": 0.6020580839976901,
+            "verify": 1.102902176000498
+          },
+          {
+            "create": 0.09727696600020863,
+            "plain_updates": 0.9445176699991862,
+            "recorded_updates": 3.8768893950000347,
+            "resume": 0.7009128339996096,
+            "verify": 1.7973420589987654
+          },
+          {
+            "create": 0.15870233600071515,
+            "plain_updates": 1.426773304996459,
+            "recorded_updates": 3.4990835950011387,
+            "resume": 0.6464203479990829,
+            "verify": 1.2795975500011991
+          }
+        ],
+        "median_seconds": {
+          "create": 0.15870233600071515,
+          "plain_updates": 0.9445176699991862,
+          "recorded_updates": 3.4990835950011387,
+          "resume": 0.6464203479990829,
+          "verify": 1.2795975500011991
+        }
+      },
+      {
+        "package": "1.1.0",
+        "torch": "2.14.1+cpu",
+        "numpy": "2.3.5",
+        "device": "cpu",
+        "threads": 2,
+        "optimizer": "AdamW",
+        "precision": "FP32",
+        "writer": "async (max_pending=2)",
+        "parameters": 10524160,
+        "batch_size": 4,
+        "tokens_per_sequence": 32,
+        "steps": 6,
+        "resumed_step": 3,
+        "byte_identical_updates": 6,
+        "equal_training_context_steps": [
+          3,
+          6
+        ],
+        "states_verified_including_initial": 7,
+        "cross_entropy": [
+          6.98079252243042,
+          6.915711879730225,
+          6.966711044311523,
+          6.69758415222168,
+          6.7365264892578125,
+          6.922865867614746
+        ],
+        "storage": {
+          "disk_bytes": 250149693,
+          "index_bytes": 163840,
+          "object_bytes": 249985853,
+          "raw_bytes": 799837336,
+          "estimated": false,
+          "unique_nodes": 7,
+          "shared_nodes": 0,
+          "shared_references": 0,
+          "hardlink_bytes": 0,
+          "ratio": 3.1974348095642076
+        },
+        "elapsed_seconds": [
+          {
+            "create": 0.16443948000232922,
+            "plain_updates": 1.060286271993391,
+            "recorded_updates": 4.700575850998575,
+            "resume": 1.2114835570027935,
+            "verify": 2.2941950080021343
+          },
+          {
+            "create": 0.25522261899823206,
+            "plain_updates": 0.8236913809923863,
+            "recorded_updates": 5.170030773999315,
+            "resume": 1.0990235560020665,
+            "verify": 2.5790297630010173
+          },
+          {
+            "create": 0.14886914500311832,
+            "plain_updates": 0.8433646630037401,
+            "recorded_updates": 4.070823650003149,
+            "resume": 0.907743362000474,
+            "verify": 1.8553331030016125
+          }
+        ],
+        "median_seconds": {
+          "create": 0.16443948000232922,
+          "plain_updates": 0.8433646630037401,
+          "recorded_updates": 4.700575850998575,
+          "resume": 1.0990235560020665,
+          "verify": 2.2941950080021343
+        }
+      },
+      {
+        "package": "1.2.0",
+        "torch": "2.14.1+cpu",
+        "numpy": "2.3.5",
+        "device": "cpu",
+        "threads": 2,
+        "optimizer": "AdamW",
+        "precision": "FP32",
+        "writer": "async (max_pending=2)",
+        "parameters": 10524160,
+        "batch_size": 4,
+        "tokens_per_sequence": 32,
+        "steps": 6,
+        "resumed_step": 3,
+        "byte_identical_updates": 6,
+        "equal_training_context_steps": [
+          3,
+          6
+        ],
+        "states_verified_including_initial": 7,
+        "cross_entropy": [
+          6.98079252243042,
+          6.915711879730225,
+          6.966711044311523,
+          6.69758415222168,
+          6.7365264892578125,
+          6.922865867614746
+        ],
+        "storage": {
+          "disk_bytes": 251357855,
+          "index_bytes": 163840,
+          "object_bytes": 251194015,
+          "raw_bytes": 799837336,
+          "estimated": false,
+          "unique_nodes": 7,
+          "shared_nodes": 0,
+          "shared_references": 0,
+          "hardlink_bytes": 0,
+          "ratio": 3.1820662059675837
+        },
+        "elapsed_seconds": [
+          {
+            "create": 0.23833858500074712,
+            "plain_updates": 0.7946385690083844,
+            "recorded_updates": 2.4269399809963943,
+            "resume": 0.7993611279998731,
+            "verify": 1.1557332390002557
+          },
+          {
+            "create": 0.21656692099713837,
+            "plain_updates": 1.8688539579998178,
+            "recorded_updates": 5.512253082997631,
+            "resume": 1.8124343660019804,
+            "verify": 2.2790032060001977
+          },
+          {
+            "create": 0.13380757800041465,
+            "plain_updates": 1.6558951109982445,
+            "recorded_updates": 2.0689699630020186,
+            "resume": 0.574888193001243,
+            "verify": 1.4256943100008357
+          }
+        ],
+        "median_seconds": {
+          "create": 0.21656692099713837,
+          "plain_updates": 1.6558951109982445,
+          "recorded_updates": 2.4269399809963943,
+          "resume": 0.7993611279998731,
+          "verify": 1.4256943100008357
+        }
+      }
+    ],
+    "median_sync_seconds_reduction_fraction": 0.33354472679034086,
+    "median_async_seconds_reduction_fraction": 0.48369304997369145,
+    "disk_increase_fraction": 0.004829756077294078
+  },
+  "regression": [
+    {
+      "torch": "2.14.1+cpu",
+      "numpy": "2.3.5",
+      "package": "1.1.0",
+      "device": "cpu",
+      "threads": 1,
+      "optimizer": "AdamW",
+      "checkpoint_interval": 50,
+      "parameters": 11777,
+      "batch_size": 64,
+      "writer": "sync",
+      "commit_every": 1,
+      "max_pending": 0,
+      "steps": 1000,
+      "crash_during_step": 500,
+      "resumed_step": 499,
+      "states_verified_including_initial": 1001,
+      "byte_identical_updates": 1000,
+      "equal_training_context_steps": [
+        499,
+        1000
+      ],
+      "branch_retry_from": 995,
+      "branch_matches": true,
+      "initial_validation_mse": 0.2840586006641388,
+      "final_validation_mse": 0.006135374307632446,
+      "main_storage_before_branch": {
+        "disk_bytes": 63466051,
+        "index_bytes": 17100800,
+        "object_bytes": 46365251,
+        "raw_bytes": 141403140,
+        "estimated": false,
+        "unique_nodes": 1001,
+        "shared_nodes": 0,
+        "shared_references": 0,
+        "hardlink_bytes": 0,
+        "ratio": 2.228012264383678
+      },
+      "elapsed_seconds": {
+        "plain_updates": 1.2653465950061218,
+        "recorded_updates": 13.264530018001096,
+        "resume": 1.0743120680017455,
+        "verify": 1.7464521490001061
+      }
+    },
+    {
+      "torch": "2.14.1+cpu",
+      "numpy": "2.3.5",
+      "package": "1.2.0",
+      "device": "cpu",
+      "threads": 1,
+      "optimizer": "AdamW",
+      "checkpoint_interval": 50,
+      "parameters": 11777,
+      "batch_size": 64,
+      "writer": "sync",
+      "commit_every": 1,
+      "max_pending": 0,
+      "steps": 1000,
+      "crash_during_step": 500,
+      "resumed_step": 499,
+      "states_verified_including_initial": 1001,
+      "byte_identical_updates": 1000,
+      "equal_training_context_steps": [
+        499,
+        1000
+      ],
+      "branch_retry_from": 995,
+      "branch_matches": true,
+      "initial_validation_mse": 0.2840586006641388,
+      "final_validation_mse": 0.006135374307632446,
+      "main_storage_before_branch": {
+        "disk_bytes": 63456212,
+        "index_bytes": 17100800,
+        "object_bytes": 46355412,
+        "raw_bytes": 141403140,
+        "estimated": false,
+        "unique_nodes": 1001,
+        "shared_nodes": 0,
+        "shared_references": 0,
+        "hardlink_bytes": 0,
+        "ratio": 2.2283577216994925
+      },
+      "elapsed_seconds": {
+        "plain_updates": 2.2624001019976276,
+        "recorded_updates": 14.537972140999045,
+        "resume": 1.2059492170010344,
+        "verify": 2.3297440050009754
+      }
+    },
+    {
+      "torch": "2.14.1+cpu",
+      "numpy": "2.3.5",
+      "package": "1.2.0",
+      "device": "cpu",
+      "threads": 1,
+      "optimizer": "AdamW",
+      "checkpoint_interval": 50,
+      "parameters": 11777,
+      "batch_size": 64,
+      "writer": "async",
+      "commit_every": 4,
+      "max_pending": 8,
+      "steps": 1000,
+      "crash_during_step": 500,
+      "resumed_step": 496,
+      "states_verified_including_initial": 1001,
+      "byte_identical_updates": 1000,
+      "equal_training_context_steps": [
+        496,
+        1000
+      ],
+      "branch_retry_from": 995,
+      "branch_matches": true,
+      "initial_validation_mse": 0.2840586006641388,
+      "final_validation_mse": 0.006135374307632446,
+      "main_storage_before_branch": {
+        "disk_bytes": 63456212,
+        "index_bytes": 17100800,
+        "object_bytes": 46355412,
+        "raw_bytes": 141403140,
+        "estimated": false,
+        "unique_nodes": 1001,
+        "shared_nodes": 0,
+        "shared_references": 0,
+        "hardlink_bytes": 0,
+        "ratio": 2.2283577216994925
+      },
+      "elapsed_seconds": {
+        "plain_updates": 1.5633215349953389,
+        "recorded_updates": 11.420370305004326,
+        "resume": 1.1525256219974835,
+        "verify": 2.0151010139998107
+      }
+    }
+  ]
+}
