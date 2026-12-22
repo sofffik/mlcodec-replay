@@ -1,8 +1,11 @@
 # MLCodec Replay 1.4.0
 
-A lossless history of every optimizer step. Replay stores the gradient of each step in compressed form and recomputes the
-optimizer update in C on the way back. If the update of your PyTorch version differs from the recipe in any bit, it stores
-what is needed to get that bit back. So any recorded step returns exactly: weights, AdamW moments and counters.
+Replay remembers every step of training a neural network, so that you can go back to any of them and get exactly the same
+model: every weight and all of the optimizer's memory, down to the last bit.
+
+A full copy of a model with its optimizer takes 12 bytes per parameter. Replay stores only what changed the model, the
+gradient, in compressed form: about 0.9 bytes per parameter for BF16 training and 2.4 for FP32. To go back, it repeats the optimizer's
+arithmetic from the last full copy and checks the result. Nothing is rounded or left out.
 
 **Use it when a step cannot be computed again**: the data stream is gone, the kernels are not repeatable, or the reader has
 no GPU, no model code or no data. **If your training is bitwise repeatable, a snapshot every 10 to 70 steps plus

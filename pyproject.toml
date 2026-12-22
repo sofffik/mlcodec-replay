@@ -9,6 +9,7 @@ description = "Lossless per-step training checkpoints for AdamW, Adam and SGD"
 readme = "README.md"
 requires-python = ">=3.8"
 dependencies = ["numpy"]
+keywords = ["checkpoint", "training", "lossless-compression", "pytorch", "adamw", "optimizer", "reproducibility", "gradient-compression", "debugging"]
 authors = [{ name = "Sofia Budman" }]
 license = { text = "PolyForm-Noncommercial-1.0.0; commercial use needs a written licence (see LICENSE.md)" }
 
