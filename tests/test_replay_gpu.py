@@ -106,6 +106,30 @@ def test_steps_are_exact_and_coded_on_the_gpu(tmp_path, mode):
     assert files[-1].stat().st_size < 1.1 * cpu
 
 
+def test_gradients_that_are_views_into_one_buffer(tmp_path):
+    """As with gradient_as_bucket_view of DDP: they start at any multiple of four bytes. Tensors may also be replaced."""
+    model, opt, run = setup(tmp_path, checkpoint_interval=0)
+    ps, want = [p for n, p in model.named_parameters() if "idle" not in n], {}
+
+    def halve():
+        model.b.weight.data = model.b.weight.data * 0.5
+    with run.gpu_writer() as writer:
+        for i in range(5):
+            backward(model, opt, i)
+            flat, at = torch.empty(sum(p.numel() + 1 for p in ps) + 1, device="cuda"), 1
+            for p in ps:
+                part = flat[at:at + p.numel()].view(p.shape)
+                part.copy_(p.grad)
+                p.grad = part
+                at += p.numel() + 1
+            assert {p.grad.data_ptr() % 16 for p in ps} > {4}
+            writer.record(after_step=halve if i > 2 else None)
+            want[i + 1] = bits(model, opt)
+        writer.flush()
+        assert writer._misses == 2                     # halve() is not part of the recipe
+    check(tmp_path, want)
+
+
 def test_clipping_that_comes_and_goes(tmp_path):
     model, opt, run = setup(tmp_path, checkpoint_interval=0)
     want = {}

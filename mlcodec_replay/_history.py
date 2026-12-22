@@ -477,9 +477,10 @@ class Replay:
         """Yield a background writer that codes the gradients on the GPU and drain it before exit.
 
         For AdamW(fused=True) with all parameters on one CUDA device, and a history of level="adaptive". Use
-        writer.record() in place of optimizer.step(). Nothing but the coded gradient is copied to the host, except at
-        periodic checkpoints. The steps are ordinary ones: any CPU restores them.
-        Every update is compared with the recorded recipe by checksums. A step that differs is stored as a full state.
+        writer.record() in place of optimizer.step(). In a settled run little more than the coded gradient is copied
+        to the host, except at periodic checkpoints. The steps are ordinary ones: any CPU restores them.
+        Every update is compared with the recorded recipe by 64-bit checksums. A step that differs is stored as a full
+        state, copied at the next call. So change parameters only in after_step.
         The first step of a new optimizer, and a PyTorch version with another recipe, use the CPU path.
         At most max_pending accepted steps can be lost on process exit. After an error the optimizer returns to the
         last stored step.

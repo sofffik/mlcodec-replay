@@ -50,7 +50,7 @@ Replay checks that prediction against the actual PyTorch output.
 | Part | Encoding in `step_stats(...)["codec_bytes"]` | What Replay saves |
 | --- | --- | --- |
 | Gradient | `sparse` | Gaps and literal values for a mostly zero gradient when they fit a small bounded buffer. Negative zero is a literal. |
-| Gradient | `stream` | One code per value. Two properties of real gradients are used, both without loss. Rows of a matrix that are close to multiples of a few common vectors are stored as the vectors and the exact difference. A gradient that clipping multiplied by one factor is stored as the BF16 values before clipping and the factor. |
+| Gradient | `stream` | One code per value, for the distance of its exponent from the mean of 256 neighbours, because rows of a gradient differ in scale. Two more properties of real gradients are used, all without loss. Rows of a matrix that are close to multiples of a few common vectors are stored as the vectors and the exact difference. A gradient that clipping multiplied by one factor is stored as the BF16 values before clipping and the factor. |
 | Gradient | `dense` | An FDL4 stream, for tensors below 4,096 values and gradients with many scattered zeros. |
 | State | `predicted` | An 8-byte checksum when the entire output matches the optimizer prediction bit for bit. |
 | State | `replayed` | The same, written by `gpu_writer()` with a checksum that a GPU computes. |
@@ -59,7 +59,9 @@ Replay checks that prediction against the actual PyTorch output.
 | State | `correction` | Differences relative to the predicted tensor in the remaining cases. |
 
 All streams carry checksums. A sample can guide the choice of reference.
-Replay compares every word before replacing a state stream with a checksum.
+On the CPU path Replay compares every word before replacing a state stream with a checksum. `gpu_writer()` compares 64-bit
+checksums of each array instead: a difference in one value is always found, a larger accidental one is missed with a
+probability of about 2^-32. The checksums find damage and mistakes. They are no protection from forgery.
 A gradient uses BF16 storage only when every FP32 value has zero low 16 bits, or is
 exactly a BF16 value times one common factor. The factor is found from the values and checked on all of them. No values are rounded or pruned. The PyTorch adapter
 still requires dense FP32 tensors, including gradients. For an embedding

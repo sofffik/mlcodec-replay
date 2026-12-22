@@ -24,3 +24,15 @@ If R2 fails, the profile must show which part is responsible.
 | C2 | Recomputation as it was, same GPU | bit-exact |
 | C3 | Batch split in two; another attention kernel; one token changed; on the CPU | not exact, each of them |
 | C4 | Restoring from the history without GPU, model code and data | bit-exact, about 1 s per step |
+
+## A scale for every 256 values (written 2026-12-22, before its first run on full gradients)
+
+Seen on strided samples of an A100 run only: 0.924 against 1.008 bytes per parameter for zstd (BF16). In the samples a row has 48
+values, so a scale covers about five rows; in full matrices it covers a part of one row.
+
+| # | Question | Expected |
+| --- | --- | --- |
+| S1 | Full T4 gradients, bytes per parameter: BF16, clipped, 4 batches added, FP32 | 0.86-0.90, the same, 1.45-1.52, 2.38-2.43 |
+| S2 | Smaller than zstd-1 on byte planes in total | yes, for all four kinds |
+| S3 | Smaller than zstd-1 for every group of matrices | yes, except tensors below 4,096 values |
+| S4 | CPU encoding time against zstd-1 with all threads | about equal, 0.7-1.3 times |

@@ -1,13 +1,15 @@
-"""Recording from the GPU: only the coded gradient crosses the bus.
+"""Recording from the GPU: in a settled run little more than the coded gradient crosses the bus.
 Copyright (c) 2026 Sofia Budman. PolyForm Noncommercial 1.0.0 (LICENSE.md).
 
 Before an update one kernel reads the state and the gradient once. It computes checksums of the present state and of the
 state that the recorded recipe gives, and the size of the coded gradient. A second one writes the gradient. After the
 update a third one computes the checksums of the real state. If they agree, the step is stored without corrections, as an
-ordinary step that any CPU restores. If they ever differ, the full state is stored instead. So a history is exact for any
-version of PyTorch, and recording is only fast when the recipe is right.
+ordinary step that any CPU restores. If they ever differ, the full state is stored instead. So a history does
+not depend on the version of PyTorch, and recording is only fast when the recipe is right. The comparison is by 64-bit
+checksums: a difference in one value is always found, a larger one is missed with a probability of about 2^-32.
 
-The training thread waits for the GPU once per step. The code tables come from the preceding step, so a wait for the
+The training thread waits for the GPU once per step for the scan, and once more each for the clipping factor and for the
+common vectors where a model has them. The code tables come from the preceding step, so a wait for the
 symbol counts is not needed; symbols without a code are written raw.
 """
 from collections import deque
@@ -27,8 +29,8 @@ from .._backend import DecodeError
 from .._metadata import prepare_metrics, save_annotation
 from .._native import _L, scalars
 from .._step import _prefix
-from .._store import check_number, digest_of
-from ._cuda import Kernels
+from .._store import check_number, digest_of, quick_fingerprint
+from ._cuda import kernels
 
 KINDS = ("adamw_fused", "adamw_fused32")
 KEYS = ("w", "m", "v")
@@ -75,7 +77,7 @@ class GpuWriter:
         self._first = np.cumsum([0] + [-(-n // CHUNK) for n in self._n])
         self._chunks = int(self._first[-1])
         T = len(self._names)
-        self._kernels = Kernels(self._device, ("scan", "sums", "encode"))
+        self._kernels = kernels(self._device, ("scan", "sums", "encode"))
         self._chunk_owner = self._up(np.repeat(np.arange(T, dtype=np.int32), np.diff(self._first)))
         self._words, self._scales = torch.zeros((2, self._chunks), dtype=torch.int32, device=self._device)
         self._found = torch.zeros(T * 16 + T * NSYM, dtype=torch.int32, device=self._device)
@@ -197,13 +199,26 @@ class GpuWriter:
 
     def _confirm(self):
         """Before the state changes again: was the last update the predicted one? If not, keep the whole state."""
-        job, self._last = self._last, None
+        job = self._last
         if job is None:
             return
-        job.done.synchronize()
-        if job.state is None and not job.exact():
+        try:
+            job.done.synchronize()
+            missed = job.state is None and not job.exact()
+            if missed:
+                state = self._run._rec.state()
+                if quick_fingerprint(state, job.number, job.settings) != job.digest():
+                    raise RuntimeError("the state changed after record(), and this step could only be stored as a full state: "
+                                       "make such changes in after_step")
+                job.rescue.set_result(state)
+        except BaseException as exc:                 # the writing thread may be waiting for this state
+            if not job.rescue.done():
+                job.rescue.set_exception(exc)
+            self._return_to_history()
+            raise
+        self._last = None
+        if missed:
             self._misses += 1
-            job.rescue.set_result(self._run._rec.state())
             if self._misses == 2:
                 self._plain = True
                 warnings.warn("Replay: PyTorch's update differs from the known recipes. This run continues on the slower "
@@ -229,9 +244,10 @@ class GpuWriter:
         count = _L().mlr_find_scale(x.ctypes.data, x.size, found.ctypes.data, found.size)
         for f in map(float, found[:count]):
             if self._undoes(x, f):
-                # The search returns a factor up to a power of two. Start near the previous one.
+                # The search returns a factor in [0.5, 1), up to a power of two. Start near the previous one. A factor
+                # above 1 is not clipping, and a step file does not allow it.
                 old = self._factor if self._factor != 1.0 else f
-                return f * 2.0 ** round(np.log2(old / f))
+                return max(f * 2.0 ** min(0, round(np.log2(old / f))), f * 2.0 ** -125)
         return None
 
     @staticmethod
@@ -333,9 +349,14 @@ class GpuWriter:
             at += 2 * k * k
             if not (np.isfinite(G).all() and np.isfinite(H).all()):
                 continue
-            power, turn = np.linalg.eigh(G)          # an orthonormal basis of the span, then its strongest directions
-            half = turn / np.sqrt(np.maximum(power, 1e-6 * power[-1]))
-            strong = np.linalg.eigh(half.T @ H @ half)[1][:, ::-1][:, :self._rank[i]]
+            try:
+                power, turn = np.linalg.eigh(G)      # an orthonormal basis of the span, then its strongest directions
+                if not power[-1] > 0:
+                    continue                         # a gradient of zeros has no directions
+                half = turn / np.sqrt(np.maximum(power, 1e-6 * power[-1]))
+                strong = np.linalg.eigh(half.T @ H @ half)[1][:, ::-1][:, :self._rank[i]]
+            except np.linalg.LinAlgError:
+                continue
             v = b @ self._up((half @ strong).astype(np.float32))
             V = v.T.contiguous().to(torch.bfloat16)
             wide = V.float()
@@ -387,6 +408,13 @@ class GpuWriter:
         self._lens, table, _ = _stream.tables(hist, encoder=True)
         self._table = self._up(table.view(np.int32))
 
+    def _point(self, table):
+        """Fill in where the state is now."""
+        for i, p in enumerate(self._params):
+            s = self._opt.state[p]
+            table[i]["w"] = _flat(p, p, self._names[i])
+            table[i]["m"], table[i]["v"] = (_flat(s[k], p, self._names[i]) for k in ("exp_avg", "exp_avg_sq"))
+
     def _prepare(self, number, settings, metrics):
         """Everything that must happen before the update."""
         run, T = self._run, len(self._names)
@@ -397,9 +425,8 @@ class GpuWriter:
         if not active:
             raise RuntimeError("record() needs gradients: call backward() first")
         table = np.zeros(T, TENSOR)
-        for i, (p, s) in enumerate(zip(self._params, states)):
-            table[i]["w"] = _flat(p, p, self._names[i])
-            table[i]["m"], table[i]["v"] = (_flat(s[k], p, self._names[i]) for k in ("exp_avg", "exp_avg_sq"))
+        self._point(table)
+        for i, p in enumerate(self._params):
             table[i]["n"], table[i]["cols"], table[i]["first"] = self._n[i], self._n[i], self._first[i]
             if p.dim() > 1 and p.numel():
                 table[i]["cols"] = self._n[i] // len(p)
@@ -442,12 +469,12 @@ class GpuWriter:
         job = SimpleNamespace(number=number, metrics=metrics, active=active, scalars=numbers, group=table["group"].copy(),
                               forms=self._form.copy(), factor=self._factor, lens=self._lens, total=total, hist=hist,
                               expected=sums[:, :3].copy(), check=sums[:, 6].copy(), vectors=vectors, payload=None,
-                              kind=run._rec.kind, state=None, rescue=Future(), table=ids)
+                              kind=run._rec.kind, state=None, rescue=Future(), table=ids, layout=table)
         job.expected[active] = sums[active, 3:6]
         if self._chain is None:
             with run._store.transaction() as db:
                 self._chain = run._store.chain_bytes(db, run._cursor[1])
-        size = (4 * total + 2 * self._chunks + 600 * len(active)
+        size = (4 * total + 2 * self._chunks + sum(600 + len(json.dumps(self._names[i])) for i in active)
                 + sum(2 * (U.numel() + V.numel()) for U, V in vectors.values()))
         limit = run._store.max_chain_bytes
         job.base = run._checkpoint(number) or (limit is not None and self._chain + size > limit)
@@ -466,6 +493,11 @@ class GpuWriter:
             after_step()
         with torch.no_grad(), torch.cuda.device(self._device):
             actual = torch.zeros(T * 3, dtype=torch.int64, device=self._device)
+            # The optimizer or after_step may have put new tensors in place of the old ones.
+            now = job.layout.copy()
+            self._point(now)
+            if (now != job.layout).any():
+                job.table = self._up(now.view(np.uint8))
             self._kernels("sums", -(-self._chunks // SPAN), job.table, self._chunk_owner, self._chunks, actual)
             counters = torch.stack([self._opt.state[p]["step"].float() for p in self._params])
             job.actual = torch.empty(T * 3, dtype=torch.int64, pin_memory=True)

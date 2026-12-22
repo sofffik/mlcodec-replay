@@ -28,8 +28,9 @@ with run.gpu_writer() as writer:
         writer.record()            # in place of opt.step()
 ```
 
-The GPU codes the gradient and checks by checksums that the recorded recipe gives the same state as PyTorch did. Only the
-coded gradient is copied to the host. The files are ordinary steps that any CPU restores. The first step of a new optimizer
+The GPU codes the gradient and checks by 64-bit checksums that the recorded recipe gives the same state as PyTorch did. In a
+settled run little more than the coded gradient is copied to the host. The second step also copies samples of the gradient,
+and clipping needs a small sample in every step. The files are ordinary steps that any CPU restores. The first step of a new optimizer
 takes the slower CPU path. If your PyTorch version computes AdamW in a way Replay does not know, the affected steps are
 stored as full states, and after two of them the writer warns and continues on the CPU path. `gpu_writer()` needs all
 parameters on one CUDA device. Up to `max_pending` accepted steps are lost if the process dies.
@@ -37,8 +38,9 @@ parameters on one CUDA device. Up to `max_pending` accepted steps are lost if th
 A new `level="adaptive"` history needs Replay 1.4 or newer. Histories of all earlier versions can be read and continued.
 The default `level="balanced"` keeps the format of 1.0.
 
-The compact level uses two properties of real gradients, without loss: rows that are nearly multiples of a few common vectors
-(the output table of a language model), and the common factor that gradient clipping multiplies into every value.
+The compact level uses three properties of real gradients, without loss: the scale changes from row to row, many rows are
+nearly multiples of a few common vectors (the output table of a language model), and gradient clipping multiplies every value
+by one factor.
 
 ### Recording options from 1.2
 
@@ -651,7 +653,7 @@ assert stats["total_bytes"] == (
 storage type of each gradient tensor. `corrections` counts all state payload
 bytes by part, including checksums for perfect predictions. For v2,
 `stats["codec_bytes"]` also groups the same gradient and state payload bytes
-by [encoding](docs/STORAGE.md#how-v2-chooses-an-encoding). Use `load_step` to
+by [encoding](docs/STORAGE.md#how-the-adaptive-level-chooses-an-encoding). Use `load_step` to
 verify the payload against its previous state. To measure a whole history,
 include independent bases, the SQLite index and any extra training state.
 
@@ -686,8 +688,9 @@ For a custom training loop, use `scalars` to build each parameter group's consta
 and pass the gradients and the observed next state to `encode_step` or `save_step`.
 Every tensor has a `w` array. Adam adds `m` and `v` on its first update, and SGD may
 use `buf`. Recorder outputs are flat NumPy arrays. An optional Adam `step` is a
-one-element float32 or float64 array. Gradient storage uses BF16 only when all
-the low 16 bits of every FP32 gradient value are zero.
+one-element float32 or float64 array. Gradient storage uses BF16 when the
+low 16 bits of every FP32 gradient value are zero. The adaptive level also does so when every value is a BF16 value times one
+common factor, as after clipping.
 
 ## Check recovery on CPU
 

@@ -161,6 +161,7 @@ extern "C" __global__ void encode(const Tensor *tensors, const u32 *owner, const
     u64 at = (c - t.first) * CHUNK, row = 0, col = 0;
     if (pred) { row = at / t.cols; col = at % t.cols; }
     int count = t.n - at < CHUNK ? (int)(t.n - at) : CHUNK;
+    const int whole = ((size_t)(t.g + at) & 15) == 0;      /* a gradient may be a view into a larger buffer */
     Writer w = {0, 0, out + ends[c] - words[c]};
     put(&w, scales[c], 32);
     for (int j = 0; j < count; j += 4) {
@@ -171,7 +172,7 @@ extern "C" __global__ void encode(const Tensor *tensors, const u32 *owner, const
             continue;
         }
         int m = count - j < 4 ? count - j : 4;
-        if (m == 4) { uint4 q = *(const uint4 *)(t.g + at + j); x[0] = q.x; x[1] = q.y; x[2] = q.z; x[3] = q.w; }
+        if (m == 4 && whole) { uint4 q = *(const uint4 *)(t.g + at + j); x[0] = q.x; x[1] = q.y; x[2] = q.z; x[3] = q.w; }
         else for (int k = 0; k < m; k++) x[k] = t.g[at + j + k];
         for (int k = 0; k < m; k++) {
             u32 y = word(t, x[k], &bad), z = y;

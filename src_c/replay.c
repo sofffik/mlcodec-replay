@@ -30,10 +30,29 @@ static inline float canon(float x) { return x == x ? x : __builtin_nanf(""); }
 #define API __attribute__((visibility("default")))
 #endif
 
+/* The bits of a replay must not depend on the floating-point mode of the calling thread: a program may flush subnormal
+   numbers to zero (torch.set_flush_denormal) or round differently. Each exported function sets the standard mode and puts
+   the old one back. The arithmetic is in functions of its own, so the compiler cannot move it out of that range. */
+#if defined(__x86_64__) || defined(__i386__)
+#include <xmmintrin.h>
+typedef unsigned Mode;
+static inline Mode plain_mode(void) { Mode old = _mm_getcsr(); _mm_setcsr(0x1f80); return old; }
+static inline void set_mode(Mode m) { _mm_setcsr(m); }
+#elif defined(__aarch64__)
+typedef uint64_t Mode;
+static inline void set_mode(Mode m) { __asm__ volatile("msr fpcr, %0" : : "r"(m)); }
+static inline Mode plain_mode(void) { Mode old; __asm__ volatile("mrs %0, fpcr" : "=r"(old)); set_mode(0); return old; }
+#else
+typedef int Mode;
+static inline Mode plain_mode(void) { return 0; }
+static inline void set_mode(Mode m) { (void)m; }
+#endif
+#define BODY static __attribute__((noinline))
+
 /* Each Adam output is a fresh array, disjoint from all inputs and other outputs.
    This lets the compiler vectorize the independent updates without changing their order per element. */
 /* sc (double): lr*wd, beta1, 1-beta1, beta2, 1-beta2, eps, bias_correction2_sqrt (a float value), step_size (a float value) */
-API void mlr_adamw_fused(size_t n, const float *w, const float *m, const float *v, const float *g, const double *sc,
+BODY void adamw_fused_(size_t n, const float *w, const float *m, const float *v, const float *g, const double *sc,
                          float *restrict wo, float *restrict mo, float *restrict vo)
 {
     const double lw = sc[0], b1 = sc[1], c1 = sc[2], b2 = sc[3], c2 = sc[4], eps = sc[5];
@@ -52,7 +71,7 @@ API void mlr_adamw_fused(size_t n, const float *w, const float *m, const float *
 /* The fused kernel of newer PyTorch (seen on torch 2.14.1, CUDA 13.0, Tesla T4 and A100): everything in float, the
    hyper-parameters converted to float first.
    sf (float): lr*wd, beta1, 1-beta1, beta2, 1-beta2, eps, bias_correction2_sqrt, step_size = lr / bias_correction1 */
-API void mlr_adamw_fused32(size_t n, const float *w, const float *m, const float *v, const float *g, const float *sf,
+BODY void adamw_fused32_(size_t n, const float *w, const float *m, const float *v, const float *g, const float *sf,
                            float *restrict wo, float *restrict mo, float *restrict vo)
 {
     const float lw = sf[0], b1 = sf[1], c1 = sf[2], b2 = sf[3], c2 = sf[4], eps = sf[5], bc2s = sf[6], ss = sf[7];
@@ -67,7 +86,7 @@ API void mlr_adamw_fused32(size_t n, const float *w, const float *m, const float
 }
 
 /* sf (float): 1 - lr*wd, 1-beta1, beta2, 1-beta2, bias_correction2_sqrt, -(lr / bias_correction1), eps */
-API void mlr_adamw_foreach(size_t n, const float *w, const float *m, const float *v, const float *g, const float *sf,
+BODY void adamw_foreach_(size_t n, const float *w, const float *m, const float *v, const float *g, const float *sf,
                            float *restrict wo, float *restrict mo, float *restrict vo)
 {
     const float dec = sf[0], c1 = sf[1], b2 = sf[2], c2 = sf[3], bc2s = sf[4], step = sf[5], eps = sf[6];
@@ -84,7 +103,7 @@ API void mlr_adamw_foreach(size_t n, const float *w, const float *m, const float
 /* CPU AdamW uses lerp, a different product order in addcmul and separate
    rounding for the scaled first moment. Scalar layout as in adamw_foreach.
    This is a prediction only. The encoder compares all output bits. */
-API void mlr_adamw_cpu(size_t n, const float *w, const float *m, const float *v, const float *g, const float *sf,
+BODY void adamw_cpu_(size_t n, const float *w, const float *m, const float *v, const float *g, const float *sf,
                        float *restrict wo, float *restrict mo, float *restrict vo)
 {
     const float decay = sf[0], c1 = sf[1], b2 = sf[2], c2 = sf[3], bc2s = sf[4], step = sf[5], eps = sf[6];
@@ -220,7 +239,7 @@ API size_t mlr_find_scale(const float *g, size_t n, float *c, size_t cap)
 }
 
 /* h[i] = the bfloat16 value with c * h[i] == g[i] bit for bit. Returns the number of values done: n on success. */
-API size_t mlr_unscale(const float *restrict g, size_t n, float c, uint16_t *restrict h)
+BODY size_t unscale_(const float *restrict g, size_t n, float c, uint16_t *restrict h)
 {
     enum { BLOCK = 4096 };
     for (size_t at = 0; at < n; at += BLOCK) {
@@ -244,7 +263,7 @@ API size_t mlr_unscale(const float *restrict g, size_t n, float c, uint16_t *res
 }
 
 /* g = c * h, one rounding */
-API void mlr_rescale(const uint16_t *restrict h, size_t n, float c, float *restrict g)
+BODY void rescale_(const uint16_t *restrict h, size_t n, float c, float *restrict g)
 {
     for (size_t i = 0; i < n; i++) {
         uint32_t b = (uint32_t)h[i] << 16;
@@ -256,7 +275,7 @@ API void mlr_rescale(const uint16_t *restrict h, size_t n, float c, float *restr
 
 /* sc (double): lr, momentum, 1-dampening, weight_decay, nesterov (0/1), first (1: no buffer yet, buffer = gradient).
    b may be NULL when momentum == 0 (then bo is not written). */
-API void mlr_sgd_fused(size_t n, const float *w, const float *b, const float *g, const double *sc, float *wo, float *bo)
+BODY void sgd_fused_(size_t n, const float *w, const float *b, const float *g, const double *sc, float *wo, float *bo)
 {
     const double lr = sc[0], mom = sc[1], c = sc[2], wd = sc[3]; const int nest = sc[4] != 0.0, first = sc[5] != 0.0;
     size_t i;
@@ -273,7 +292,7 @@ API void mlr_sgd_fused(size_t n, const float *w, const float *b, const float *g,
 }
 
 /* sf (float): lr, momentum, 1-dampening, weight_decay, nesterov (0/1), first (1: no buffer yet) */
-API void mlr_sgd_foreach(size_t n, const float *w, const float *b, const float *g, const float *sf, float *wo, float *bo)
+BODY void sgd_foreach_(size_t n, const float *w, const float *b, const float *g, const float *sf, float *wo, float *bo)
 {
     const float lr = sf[0], mom = sf[1], c = sf[2], wd = sf[3]; const int nest = sf[4] != 0.0f, first = sf[5] != 0.0f;
     size_t i;
@@ -286,6 +305,57 @@ API void mlr_sgd_foreach(size_t n, const float *w, const float *b, const float *
         }
         wo[i] = canon(__builtin_fmaf(-lr, u, w[i]));                               /* _foreach_add_(params, grads, alpha=-lr) */
     }
+}
+
+/* The exported forms of the functions above. */
+API void mlr_adamw_fused(size_t n, const float *w, const float *m, const float *v, const float *g, const double *sc, float *restrict wo, float *restrict mo, float *restrict vo)
+{
+    const Mode old = plain_mode();
+    adamw_fused_(n, w, m, v, g, sc, wo, mo, vo);
+    set_mode(old);
+}
+API void mlr_adamw_fused32(size_t n, const float *w, const float *m, const float *v, const float *g, const float *sf, float *restrict wo, float *restrict mo, float *restrict vo)
+{
+    const Mode old = plain_mode();
+    adamw_fused32_(n, w, m, v, g, sf, wo, mo, vo);
+    set_mode(old);
+}
+API void mlr_adamw_foreach(size_t n, const float *w, const float *m, const float *v, const float *g, const float *sf, float *restrict wo, float *restrict mo, float *restrict vo)
+{
+    const Mode old = plain_mode();
+    adamw_foreach_(n, w, m, v, g, sf, wo, mo, vo);
+    set_mode(old);
+}
+API void mlr_adamw_cpu(size_t n, const float *w, const float *m, const float *v, const float *g, const float *sf, float *restrict wo, float *restrict mo, float *restrict vo)
+{
+    const Mode old = plain_mode();
+    adamw_cpu_(n, w, m, v, g, sf, wo, mo, vo);
+    set_mode(old);
+}
+API size_t mlr_unscale(const float *restrict g, size_t n, float c, uint16_t *restrict h)
+{
+    const Mode old = plain_mode();
+    const size_t done = unscale_(g, n, c, h);
+    set_mode(old);
+    return done;
+}
+API void mlr_rescale(const uint16_t *restrict h, size_t n, float c, float *restrict g)
+{
+    const Mode old = plain_mode();
+    rescale_(h, n, c, g);
+    set_mode(old);
+}
+API void mlr_sgd_fused(size_t n, const float *w, const float *b, const float *g, const double *sc, float *wo, float *bo)
+{
+    const Mode old = plain_mode();
+    sgd_fused_(n, w, b, g, sc, wo, bo);
+    set_mode(old);
+}
+API void mlr_sgd_foreach(size_t n, const float *w, const float *b, const float *g, const float *sf, float *wo, float *bo)
+{
+    const Mode old = plain_mode();
+    sgd_foreach_(n, w, b, g, sf, wo, bo);
+    set_mode(old);
 }
 
 #include "stream.c"

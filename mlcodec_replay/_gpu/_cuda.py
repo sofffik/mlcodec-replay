@@ -2,6 +2,7 @@
 Copyright (c) 2026 Sofia Budman. PolyForm Noncommercial 1.0.0 (LICENSE.md).
 """
 import ctypes as C
+from functools import lru_cache
 import glob
 import os
 from pathlib import Path
@@ -26,6 +27,12 @@ def _nvrtc():
                 except OSError:
                     pass
     raise OSError("the CUDA run-time compiler (NVRTC) of this PyTorch installation was not found")
+
+
+@lru_cache(maxsize=None)
+def kernels(device, names):
+    """One compiled module per device and process. It stays loaded, so reopening a writer costs neither time nor memory."""
+    return Kernels(device, names)
 
 
 class Kernels:

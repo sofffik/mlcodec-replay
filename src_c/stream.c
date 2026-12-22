@@ -11,7 +11,7 @@ typedef struct { u64 n, cols; int width, rank; const u16 *U, *V; } Shape;
 
 static inline float wide(u16 h) { u32 b = (u32)h << 16; float x; memcpy(&x, &b, 4); return x; }
 
-static void predict(const Shape *s, u64 at, int count, u32 *restrict p)
+BODY void predict_(const Shape *s, u64 at, int count, u32 *restrict p)
 {
     float t[CHUNK];
     while (count) {
@@ -26,6 +26,13 @@ static void predict(const Shape *s, u64 at, int count, u32 *restrict p)
         for (int j = 0; j < m; j++) { u32 b; memcpy(&b, t + j, 4); p[j] = settle(b); }
         p += m; at += m; count -= m;
     }
+}
+
+static void predict(const Shape *s, u64 at, int count, u32 *restrict p)
+{
+    const Mode old = plain_mode();
+    predict_(s, at, count, p);
+    set_mode(old);
 }
 
 /* One chunk: values y and coded words z. Returns 0 if all of them are zero. */
