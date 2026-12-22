@@ -172,6 +172,123 @@ API int mlr_unpack_sparse(const uint8_t *src, size_t bytes, uint8_t *dst, size_t
     return 0;
 }
 
+/* Gradient prediction from a few common vectors: row i is the sum over r of U[i][r] * V[r], in this fixed order, one
+   rounding per product and per sum (no contraction), so every CPU gives the same bits. U and V are bfloat16 words.
+   width 2 rounds the sum to bfloat16 (nearest, ties to even), width 4 keeps it. A sum that is not finite becomes +0:
+   NaN bits differ between CPUs. tmp holds cols floats. The result is only a reference: the exact residual is coded. */
+API void mlr_lowrank(const uint16_t *restrict U, const uint16_t *restrict V, size_t rows, size_t cols, size_t rank,
+                     size_t width, float *restrict tmp, uint8_t *restrict out)
+{
+    uint32_t *restrict o4 = (uint32_t *)out;
+    uint16_t *restrict o2 = (uint16_t *)out;
+    for (size_t i = 0; i < rows; i++) {
+        for (size_t j = 0; j < cols; j++) tmp[j] = 0.0f;
+        for (size_t r = 0; r < rank; r++) {
+            const uint16_t *restrict vr = V + r * cols;
+            uint32_t ub = (uint32_t)U[i * rank + r] << 16;
+            float u;
+            memcpy(&u, &ub, 4);
+            for (size_t j = 0; j < cols; j++) {
+                uint32_t vb = (uint32_t)vr[j] << 16;
+                float x;
+                memcpy(&x, &vb, 4);
+                tmp[j] += u * x;
+            }
+        }
+        for (size_t j = 0; j < cols; j++) {
+            uint32_t b;
+            memcpy(&b, tmp + j, 4);
+            if ((b & 0x7f800000u) == 0x7f800000u) b = 0;
+            if (width == 2) {
+                b = (b + 0x7fffu + ((b >> 16) & 1u)) >> 16;
+                o2[i * cols + j] = (uint16_t)((b & 0x7f80u) == 0x7f80u ? 0u : b);
+            } else o4[i * cols + j] = b;
+        }
+    }
+}
+
+/* Gradients that were bfloat16 before a common float factor c (gradient clipping) scaled them: g = c * h, rounded once.
+   Find such a c in [0.5, 1) from up to 64 sampled values. A power of two moved between c and h changes nothing while h
+   stays normal. Returns the number of float candidates written to c (at most cap), 0 when there is no such factor.
+   This is a guess from a sample: mlr_unscale checks every value. */
+API size_t mlr_find_scale(const float *g, size_t n, float *c, size_t cap)
+{
+    double s[64];
+    size_t k = 0, found = 0;
+    for (uint64_t t = 0; t < 4096 && k < 64; t++) {                     /* scattered: a fixed stride can hit only zeros */
+        size_t i = n <= 4096 ? (size_t)t : (size_t)((t * 11400714819323198485ull >> 11) % n);
+        if (i >= n) break;
+        uint32_t b;
+        memcpy(&b, g + i, 4);
+        b &= 0x7fffffffu;
+        if (b < 0x00800000u || b >= 0x7f800000u) continue;
+        s[k++] = (double)(b & 0x007fffffu | 0x00800000u);               /* significand as an integer in [2^23, 2^24) */
+    }
+    if (k < 8) return 0;                                                /* too few values to tell a factor from chance */
+    for (int j = 128; j < 256 && found < cap; j++) {
+        /* s[0] = c * j up to a power of two: c in units where it lies in [2^23, 2^24) */
+        double lo = (s[0] - 0.5) / j, hi = (s[0] + 0.5) / j;
+        while (hi < 8388608.0) { lo *= 2; hi *= 2; }
+        size_t i;
+        for (i = 1; i < k; i++) {
+            double x = s[i] / ((lo + hi) * 0.5), h = x;
+            while (h < 128.0) h *= 2;
+            while (h >= 256.0) h *= 0.5;
+            double r = (double)(int)(h + 0.5);
+            double e = h - r;
+            if (e > 0.0001 || e < -0.0001) break;
+            /* the interval of c that rounds to s[i], moved to the same power of two */
+            double a = (s[i] - 0.5) / r, z = (s[i] + 0.5) / r;
+            while (z < lo * 0.75) { a *= 2; z *= 2; }
+            while (a > hi * 1.5) { a *= 0.5; z *= 0.5; }
+            if (a > lo) lo = a;
+            if (z < hi) hi = z;
+            if (lo > hi) break;
+        }
+        if (i < k) continue;
+        for (double m = (double)(int64_t)lo; m <= hi && found < cap; m += 1.0) {
+            if (m < lo || m < 8388608.0) continue;
+            c[found++] = (float)((m >= 16777216.0 ? m * 0.5 : m) / 16777216.0);
+        }
+    }
+    return found;
+}
+
+/* h[i] = the bfloat16 value with c * h[i] == g[i] bit for bit. Returns the number of values done: n on success. */
+API size_t mlr_unscale(const float *restrict g, size_t n, float c, uint16_t *restrict h)
+{
+    enum { BLOCK = 4096 };
+    for (size_t at = 0; at < n; at += BLOCK) {
+        size_t m = n - at < BLOCK ? n - at : BLOCK;
+        uint32_t bad = 0;
+        for (size_t i = 0; i < m; i++) {
+            float q = g[at + i] / c, back;
+            uint32_t b, want, got;
+            memcpy(&b, &q, 4);
+            b = (b + 0x7fffu + ((b >> 16) & 1u)) & 0xffff0000u;
+            memcpy(&q, &b, 4);
+            back = q * c;
+            memcpy(&got, &back, 4);
+            memcpy(&want, g + at + i, 4);
+            bad |= got ^ want;
+            h[at + i] = (uint16_t)(b >> 16);
+        }
+        if (bad) return at;
+    }
+    return n;
+}
+
+/* g = c * h, one rounding */
+API void mlr_rescale(const uint16_t *restrict h, size_t n, float c, float *restrict g)
+{
+    for (size_t i = 0; i < n; i++) {
+        uint32_t b = (uint32_t)h[i] << 16;
+        float x;
+        memcpy(&x, &b, 4);
+        g[i] = x * c;
+    }
+}
+
 /* sc (double): lr, momentum, 1-dampening, weight_decay, nesterov (0/1), first (1: no buffer yet, buffer = gradient).
    b may be NULL when momentum == 0 (then bo is not written). */
 API void mlr_sgd_fused(size_t n, const float *w, const float *b, const float *g, const double *sc, float *wo, float *bo)
@@ -206,4 +323,4 @@ API void mlr_sgd_foreach(size_t n, const float *w, const float *b, const float *
     }
 }
 
-API int mlr_version(void) { return 2; }
+API int mlr_version(void) { return 3; }

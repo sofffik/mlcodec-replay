@@ -7,6 +7,7 @@ import struct
 import numpy as np
 
 from ._backend import DecodeError, _decompress_numpy, _lib, compress
+from . import _matrix
 from ._native import _L, _equal_bytes
 
 _hash = _lib.fdl4_hash64
@@ -25,8 +26,8 @@ def _check(a, saved):
     return a
 
 
-def gradient(a, threads):
-    """Try a bounded gap list for very sparse data. FDL4 handles the rest."""
+def gradient(a, threads, rows=0):
+    """Try a bounded gap list for very sparse data, then the matrix form. FDL4 handles the rest."""
     width = a.dtype.itemsize
     # Bail out early on dense tensors. Use integer views to count -0 as a literal.
     words = a.view(np.uint16 if width == 2 else np.uint32)
@@ -37,6 +38,9 @@ def gradient(a, threads):
         used = _L().mlr_pack_sparse(a.ctypes.data, a.size, width, buf.ctypes.data, buf.size)
         if used:
             return "sparse", _checksum(a) + buf[:used - 1].tobytes()
+    blob = _matrix.encode(np.asarray(words), rows, threads) if rows else None
+    if blob is not None:
+        return "matrix", _checksum(a) + blob
     return "dense", compress(a, level=0, threads=threads)
 
 
@@ -71,10 +75,10 @@ def validate(t):
     for part, codec in codecs.items():
         length = t["parts"][part][1]
         if part == "g":
-            if codec not in ("sparse", "dense"):
+            if codec not in ("sparse", "dense", "matrix"):
                 raise DecodeError("unknown gradient codec")
-            if codec == "sparse" and length < 8:
-                raise DecodeError("truncated sparse gradient")
+            if codec != "dense" and length < 8:
+                raise DecodeError("truncated gradient")
         elif codec in ("unchanged", "predicted"):
             if length != 8:
                 raise DecodeError("invalid reference checksum length")
@@ -88,9 +92,12 @@ def _fdl(blob, dtype, n, threads, ref=None):
     return _decompress_numpy(blob, dtype, (n,), ref=ref, threads=threads)
 
 
-def read_gradient(codec, blob, dtype, n, threads):
+def read_gradient(codec, blob, dtype, n, threads, rows=0):
     if codec == "dense":
         return _fdl(blob, dtype, n, threads)
+    if codec == "matrix":
+        out = _matrix.decode(bytes(blob[8:]), rows, n, dtype, threads)
+        return _check(out.view(np.int16 if dtype == "bfloat16" else np.float32), bytes(blob[:8]))
     data = np.frombuffer(blob, np.uint8, offset=8)
     out = np.zeros(n, np.int16 if dtype == "bfloat16" else np.float32)
     if _L().mlr_unpack_sparse(data.ctypes.data, data.size, out.ctypes.data, n, out.itemsize):

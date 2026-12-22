@@ -1,6 +1,7 @@
 """Deterministic CPU replay of one optimizer step and selection of a matching recipe.
 Copyright (c) 2026 Sofia Budman. PolyForm Noncommercial 1.0.0 (LICENSE.md).
 """
+from concurrent.futures import ThreadPoolExecutor
 import ctypes
 import os
 
@@ -23,7 +24,7 @@ def _load():
             if d and os.path.exists(p):
                 lib = ctypes.CDLL(p); P = ctypes.c_void_p
                 if not all(hasattr(lib, "mlr_" + suffix) for suffix in
-                           ("adamw_cpu", "pack_sparse", "unpack_sparse", "equal_bytes")):
+                           ("adamw_cpu", "pack_sparse", "unpack_sparse", "equal_bytes", "lowrank", "find_scale", "unscale", "rescale")):
                     continue  # An older FDL4_LIB_DIR may precede the packaged library.
                 for f in (lib.mlr_adamw_fused, lib.mlr_adamw_fused32, lib.mlr_adamw_foreach, lib.mlr_adamw_cpu):
                     f.argtypes = [ctypes.c_size_t, P, P, P, P, P, P, P, P]; f.restype = None
@@ -36,6 +37,14 @@ def _load():
                 lib.mlr_pack_sparse.restype = size
                 lib.mlr_unpack_sparse.argtypes = [P, size, P, size, size]
                 lib.mlr_unpack_sparse.restype = ctypes.c_int
+                lib.mlr_lowrank.argtypes = [P, P, size, size, size, size, P, P]
+                lib.mlr_lowrank.restype = None
+                lib.mlr_find_scale.argtypes = [P, size, P, size]
+                lib.mlr_find_scale.restype = size
+                lib.mlr_unscale.argtypes = [P, size, ctypes.c_float, P]
+                lib.mlr_unscale.restype = size
+                lib.mlr_rescale.argtypes = [P, size, ctypes.c_float, P]
+                lib.mlr_rescale.restype = None
                 return lib
     raise OSError("mlcodec.replay: missing or outdated mlreplay library; reinstall, or run build_lib.py")
 _lib = None
@@ -79,7 +88,31 @@ def scalars(kind, hp, step=None, first=False):
     raise ValueError("unknown replay kind %r" % (kind,))
 
 
-def replay(kind, sc, prev, g):
+def _spans(n, threads):
+    """Independent pieces of an elementwise loop, aligned so that no two threads write one cache line."""
+    threads = threads or os.cpu_count() or 1
+    step = max(1 << 18, -(-n // threads) + 15 & ~15)
+    return [(i, min(n, i + step)) for i in range(0, n, step)] or [(0, 0)]
+
+
+def _run(f, n, threads, fixed, *arrays):
+    """Call f(count, arrays..., scalars, outputs...) on every span. None entries stay NULL."""
+    before, scalars = arrays[:fixed], arrays[fixed]
+    after = arrays[fixed + 1:]
+
+    def work(span):
+        a, b = span
+        move = lambda x: None if x is None else x.ctypes.data + 4 * a
+        f(b - a, *map(move, before), scalars.ctypes.data, *map(move, after))
+    spans = _spans(n, threads)
+    if len(spans) == 1:
+        work(spans[0])
+    else:
+        with ThreadPoolExecutor(len(spans)) as pool:
+            list(pool.map(work, spans))
+
+
+def replay(kind, sc, prev, g, threads=1):
     """Predict float32 arrays for a gradient g. Adam starts with zero moments if both are absent."""
     dt, ns, _ = ADAPTIVE_KINDS[kind]
     sc = np.ascontiguousarray(sc, dt).reshape(-1)
@@ -102,7 +135,7 @@ def replay(kind, sc, prev, g):
         if m.size != n or v.size != n: raise ValueError("optimizer state does not match the parameter's size")
         out["m"] = np.empty(n, np.float32); out["v"] = np.empty(n, np.float32)
         f = getattr(_L(), "mlr_" + kind)
-        f(n, w.ctypes.data, m.ctypes.data, v.ctypes.data, g.ctypes.data, sc.ctypes.data, out["w"].ctypes.data, out["m"].ctypes.data, out["v"].ctypes.data)
+        _run(f, n, threads, 4, w, m, v, g, sc, out["w"], out["m"], out["v"])
     else:
         mom, first = float(sc[1]), float(sc[5]) != 0.0
         b = None
@@ -112,8 +145,7 @@ def replay(kind, sc, prev, g):
                 b = np.ascontiguousarray(prev["buf"], np.float32).reshape(-1)
                 if b.size != n: raise ValueError("momentum buffer does not match the parameter's size")
         f = _L().mlr_sgd_fused if kind == "sgd_fused" else _L().mlr_sgd_foreach
-        f(n, w.ctypes.data, b.ctypes.data if b is not None else None, g.ctypes.data, sc.ctypes.data,
-          out["w"].ctypes.data, out["buf"].ctypes.data if "buf" in out else None)
+        _run(f, n, threads, 3, w, b, g, sc, out["w"], out.get("buf"))
     return out
 
 

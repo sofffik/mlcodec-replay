@@ -7,18 +7,21 @@ import math
 import os
 import struct
 import tempfile
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 
 import numpy as np
 
 from ._backend import DecodeError, _decompress_numpy, as_bf16, compress
-from . import _adaptive
+from . import _adaptive, _matrix
 from ._native import KINDS, ADAPTIVE_KINDS, replay
 
 MAGIC = b"MLRSTEP1"
 FORMAT = 1
 _MAGIC_V2 = b"MLRSTEP2"
 _MAX_HEADER = 64 << 20
+_LARGE = 1 << 23  # values; smaller tensors are coded side by side, one thread each
 
 
 @contextmanager
@@ -72,6 +75,7 @@ def _encode_parts(kind, groups, prev, grads, new, level, threads, adaptive=False
         level = 1
     blobs, off = [], 0
     seen = set()
+    factor = None  # clipping scales every gradient of a step by the same number
 
     def append(blob):
         nonlocal off
@@ -99,60 +103,98 @@ def _encode_parts(kind, groups, prev, grads, new, level, threads, adaptive=False
                 profile = int(same * 2 >= target.size)
             elif a.dtype.itemsize == 2:
                 profile = 1
-        return append(compress(a, ref=ref, level=profile, threads=threads))
+        return compress(a, ref=ref, level=profile, threads=threads)
 
+    def check(name):
+        if not isinstance(name, str) or name in seen:
+            raise ValueError("expected a unique tensor name, got %r" % (name,))
+        seen.add(name)
+        p, q = prev[name], new[name]
+        if "m" in parts and "step" in q:
+            if "step" not in p:
+                raise ValueError("cannot store an Adam counter without its starting value")
+            expected = _next_counter(p)
+            actual = _adam_counter(q)
+            if actual.dtype != expected.dtype or actual[0] != expected[0]:
+                raise ValueError("expected exactly one Adam update for %r" % name)
+
+    def encode(gi, sc, name, threads, factor):
+        """One tensor: its header entry, its payloads in file order and its clipping factor."""
+        p, q = prev[name], new[name]
+        g = np.ascontiguousarray(grads[name], np.float32).reshape(-1)
+        rp = replay(kind, sc, p, g, threads or os.cpu_count() or 1)
+        ent = {"name": name, "group": gi, "shape": list(np.shape(q["w"])), "n": int(g.size), "parts": {}}
+        payloads = []
+        # Only drop a low half when every bit is zero, including NaN payloads.
+        # Reduce first to avoid a temporary uint32 array as large as the gradient.
+        bits = g.view(np.uint32)
+        # Most full-precision gradients fail the low-half test immediately.
+        # A successful test still checks every word, including the tail.
+        if not g.size or not ((bits[0] & 0xFFFF) or (np.bitwise_or.reduce(bits) & 0xFFFF)):
+            ent["grad_dtype"] = "bfloat16"
+            grad = as_bf16((bits >> 16).astype(np.uint16))
+        else:
+            ent["grad_dtype"] = "float32"
+            grad = g
+            found = _matrix.unscale(g, factor, threads) if v2 else None
+            if found is not None:
+                # A new name, so that a reader without this form refuses the file.
+                grad, factor = as_bf16(found[0]), found[1]
+                ent["grad_dtype"], ent["grad_scale"] = "scaled-bfloat16", factor.hex()
+            del found
+        if v2:
+            rows = ent["shape"][0] if len(ent["shape"]) > 1 else 0
+            codec, blob = _adaptive.gradient(grad, threads, rows)
+            ent["codecs"] = {"g": codec}
+            payloads.append(("g", blob))
+        else:
+            payloads.append(("g", add(grad)))
+        del grad
+        fast = balanced and g.size >= 4096 and ent["grad_dtype"] == "float32"
+        for k in parts:
+            if k not in rp:
+                continue
+            x = np.ascontiguousarray(q[k], np.float32).reshape(-1)
+            if x.size != g.size:
+                raise ValueError("%s/%s has %d values, expected %d" % (name, k, x.size, g.size))
+            if v2:
+                codec, blob = _adaptive.state(x, rp.pop(k), p.get(k), threads)
+                ent["codecs"][k] = codec
+                payloads.append((k, blob))
+            else:
+                payloads.append((k, add(x, ref=rp.pop(k), fast=fast)))
+        return ent, payloads, factor
+
+    def store(ent, payloads):
+        for k, blob in payloads:
+            ent["parts"][k] = append(blob)
+        header["tensors"].append(ent)
+
+    jobs = []
     for gi, grp in enumerate(groups):
         sc = np.ascontiguousarray(grp["scalars"], dt).reshape(-1)
         if sc.size != ns:
             raise ValueError("%s needs %d scalars, got %d" % (kind, ns, sc.size))
         header["groups"].append({"scalars": [float(x).hex() for x in sc]})
         for name in grp["names"]:
-            if not isinstance(name, str) or name in seen:
-                raise ValueError("expected a unique tensor name, got %r" % (name,))
-            seen.add(name)
-            p, q = prev[name], new[name]
-            if "m" in parts and "step" in q:
-                if "step" not in p:
-                    raise ValueError("cannot store an Adam counter without its starting value")
-                expected = _next_counter(p)
-                actual = _adam_counter(q)
-                if actual.dtype != expected.dtype or actual[0] != expected[0]:
-                    raise ValueError("expected exactly one Adam update for %r" % name)
-            g = np.ascontiguousarray(grads[name], np.float32).reshape(-1)
-            rp = replay(kind, sc, p, g)
-            ent = {"name": name, "group": gi, "shape": list(np.shape(q["w"])), "n": int(g.size), "parts": {}}
-            # Only drop a low half when every bit is zero, including NaN payloads.
-            # Reduce first to avoid a temporary uint32 array as large as the gradient.
-            bits = g.view(np.uint32)
-            # Most full-precision gradients fail the low-half test immediately.
-            # A successful test still checks every word, including the tail.
-            if not g.size or not ((bits[0] & 0xFFFF) or (np.bitwise_or.reduce(bits) & 0xFFFF)):
-                ent["grad_dtype"] = "bfloat16"
-                grad = as_bf16((bits >> 16).astype(np.uint16))
-            else:
-                ent["grad_dtype"] = "float32"
-                grad = g
-            if v2:
-                codec, blob = _adaptive.gradient(grad, threads)
-                ent["codecs"] = {"g": codec}
-                ent["parts"]["g"] = append(blob)
-            else:
-                ent["parts"]["g"] = add(grad)
-            del grad
-            fast = balanced and g.size >= 4096 and ent["grad_dtype"] == "float32"
-            for k in parts:
-                if k not in rp:
-                    continue
-                x = np.ascontiguousarray(q[k], np.float32).reshape(-1)
-                if x.size != g.size:
-                    raise ValueError("%s/%s has %d values, expected %d" % (name, k, x.size, g.size))
-                if v2:
-                    codec, blob = _adaptive.state(x, rp.pop(k), p.get(k), threads)
-                    ent["codecs"][k] = codec
-                    ent["parts"][k] = append(blob)
-                else:
-                    ent["parts"][k] = add(x, ref=rp.pop(k), fast=fast)
-            header["tensors"].append(ent)
+            check(name)
+            jobs.append((gi, sc, name))
+    if not v2:
+        for job in jobs:
+            store(*encode(*job, threads, None)[:2])
+    else:
+        # Large tensors one by one with all threads, then the others side by side. The clipping factor comes from
+        # the largest tensor that has one and is then fixed, so the bytes do not depend on thread timing.
+        order = sorted(range(len(jobs)), key=lambda i: (-np.size(grads[jobs[i][2]]), i))
+        done, at = {}, 0
+        while at < len(order) and (np.size(grads[jobs[order[at]][2]]) >= _LARGE or (factor is None and at < 2)):
+            ent, payloads, factor = encode(*jobs[order[at]], threads, factor)
+            done[order[at]] = ent, payloads
+            at += 1
+        for i, result in zip(order[at:], _each(lambda i: encode(*jobs[i], 1, factor)[:2], order[at:], threads)):
+            done[i] = result
+        for i in range(len(jobs)):
+            store(*done.pop(i))
     hb = json.dumps(header, separators=(",", ":")).encode()
     if len(hb) > _MAX_HEADER:
         raise ValueError("replay step header exceeds %d bytes" % _MAX_HEADER)
@@ -176,6 +218,15 @@ def _write_parts(path, parts, fsync):
     with _atomic_write(path, fsync) as f:
         f.writelines(parts)
         return f.tell()
+
+
+def _each(work, items, threads):
+    """map() over tensors on a pool, in order. An exception of any item is raised."""
+    count = min(threads or os.cpu_count() or 1, len(items))
+    if count < 2:
+        return [work(item) for item in items]
+    with ThreadPoolExecutor(count) as pool:
+        return list(pool.map(work, items))
 
 
 def _unsigned(x):
@@ -227,7 +278,17 @@ def _parse(buf, size=None):
         seen.add(t["name"])
         if not _unsigned(t.get("group")) or t["group"] >= len(scs):
             raise DecodeError("replay step file: bad group index")
-        if t.get("grad_dtype") not in ("bfloat16", "float32") or not isinstance(t.get("parts"), dict):
+        scaled = v2 and t.get("grad_dtype") == "scaled-bfloat16"
+        if scaled != ("grad_scale" in t):
+            raise DecodeError("replay step file: malformed gradient scale")
+        if scaled:
+            try:
+                factor = float.fromhex(t["grad_scale"])
+            except (TypeError, ValueError, OverflowError) as e:
+                raise DecodeError("replay step file: malformed gradient scale") from e
+            if not 2.0 ** -126 <= factor <= 1 or float(np.float32(factor)) != factor:
+                raise DecodeError("replay step file: malformed gradient scale")
+        if not scaled and t.get("grad_dtype") not in ("bfloat16", "float32") or not isinstance(t.get("parts"), dict):
             raise DecodeError("replay step file: malformed tensor entry")
         shape = t.get("shape")
         if (not isinstance(shape, list) or not all(_unsigned(d) for d in shape)
@@ -305,7 +366,8 @@ def step_stats(src):
         codecs = {}
         gradient_bytes = 0
         for tensor in header["tensors"]:
-            values[tensor["grad_dtype"]] += tensor["n"]
+            dtype = tensor["grad_dtype"]
+            values[dtype] = values.get(dtype, 0) + tensor["n"]
             for key, (_, size) in tensor["parts"].items():
                 if "codecs" in tensor:
                     codec = tensor["codecs"][key]
@@ -334,10 +396,14 @@ def _restore_tensor(kind, sc, t, read, prev, threads, inspect):
     parts = t["parts"]
     codecs = t.get("codecs")
     if codecs is not None:
-        g = _adaptive.read_gradient(codecs["g"], read(*parts["g"]), t["grad_dtype"], n, threads)
+        dtype = "float32" if t["grad_dtype"] == "float32" else "bfloat16"
+        rows = t["shape"][0] if len(t["shape"]) > 1 else 0
+        g = _adaptive.read_gradient(codecs["g"], read(*parts["g"]), dtype, n, threads, rows)
     else:
         g = _decompress_numpy(read(*parts["g"]), t["grad_dtype"], (n,), threads=threads)
-    if t["grad_dtype"] == "bfloat16":
+    if t["grad_dtype"] == "scaled-bfloat16":
+        g = _matrix.rescale(np.ascontiguousarray(g).view(np.uint16), float.fromhex(t["grad_scale"]), threads)
+    elif t["grad_dtype"] == "bfloat16":
         # Keep raw bits in NumPy. Importing torch to expand a bfloat16 costs
         # more than decoding the first step on some hosts.
         bits = g.view(np.uint16).astype(np.uint32)
@@ -347,7 +413,7 @@ def _restore_tensor(kind, sc, t, read, prev, threads, inspect):
     if inspect is not None:
         inspect(kind, sc, t, prev, g)
     need_prediction = codecs is None or any(c in ("predicted", "correction") for c in codecs.values())
-    predicted = replay(kind, sc, prev, g) if need_prediction else {}
+    predicted = replay(kind, sc, prev, g, threads or os.cpu_count() or 1) if need_prediction else {}
     del g
     state = {}
     for k in parts:
@@ -376,12 +442,26 @@ def _decode_step(src, prev, threads, inspect=None):
     """An optional observer can reuse a gradient before it is discarded."""
     out = dict(prev)
     with _source(src) as (h, scs, _data, read):
-        for t in h["tensors"]:
+        lock = threading.Lock()
+
+        def take(offset, length):
+            with lock:  # one file position for all threads
+                return read(offset, length)
+
+        def restore(t, threads):
             name = t["name"]
             if name not in prev:
                 raise DecodeError("replay step file: the previous state has no tensor %r" % (name,))
             try:
-                out[name] = _restore_tensor(h["kind"], scs[t["group"]], t, read, prev[name], threads, inspect)
+                return _restore_tensor(h["kind"], scs[t["group"]], t, take, prev[name], threads, inspect)
             except (ValueError, TypeError, OSError, KeyError, OverflowError) as e:
                 raise DecodeError("replay step file: %s: %s" % (name, e)) from e
+
+        small = [t for t in h["tensors"] if t["n"] < _LARGE and inspect is None and h["format"] == 2]
+        together = {t["name"] for t in small}
+        for t in h["tensors"]:
+            if t["name"] not in together:
+                out[t["name"]] = restore(t, threads)
+        for t, state in zip(small, _each(lambda t: restore(t, 1), small, threads)):
+            out[t["name"]] = state
     return out

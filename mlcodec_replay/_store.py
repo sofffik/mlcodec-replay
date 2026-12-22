@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import sqlite3
+import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
 from itertools import zip_longest
@@ -55,6 +56,24 @@ def tip(db, branch):
     return tuple(row)
 
 
+def real_path(path):
+    """Path.resolve(), made safe on Windows while another process creates the directory.
+
+    There it can fail for a moment, or return the \\\\?\\ form, which is not a valid SQLite URI.
+    """
+    for attempt in range(20):
+        try:
+            text = str(Path(path).resolve())
+            break
+        except OSError:
+            if os.name != "nt" or attempt == 19:
+                raise
+            time.sleep(0.01)
+    if os.name == "nt" and text.startswith("\\\\?\\"):
+        text = "\\\\" + text[8:] if text[4:8].upper() == "UNC\\" else text[4:]
+    return Path(text)
+
+
 def copy_branch(db, source, target, step):
     if not isinstance(target, str) or not target.strip() or "\0" in target:
         raise ValueError("expected a nonempty branch name")
@@ -66,7 +85,7 @@ def copy_branch(db, source, target, step):
 
 class Store:
     def __init__(self, path, *, version=1):
-        self.root = Path(path).resolve()
+        self.root = real_path(path)
         self.index = self.root / "history.sqlite3"
         self.objects = self.root / "objects"
         # Declare the required reader even if the current tip is a full base.

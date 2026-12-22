@@ -11,7 +11,7 @@ from uuid import uuid4
 from ._backend import DecodeError
 from ._metadata import annotation, has_table, save_annotation
 from ._step import _atomic_write
-from ._store import Store, check_number, tip
+from ._store import Store, check_number, real_path, tip
 
 
 def _destination(run, destination, keep_last, max_bytes):
@@ -21,7 +21,7 @@ def _destination(run, destination, keep_last, max_bytes):
     target = Path(destination)
     if os.path.lexists(target):
         raise FileExistsError("retention needs a new destination: %s" % target)
-    target = target.resolve()
+    target = real_path(target)
     if run._store.root in target.parents:
         raise ValueError("destination must be outside the source history")
     return target
