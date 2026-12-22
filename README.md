@@ -15,18 +15,7 @@ last full copy and checks the result. Nothing is rounded or left out.
 
 ## How it works
 
-```mermaid
-flowchart LR
-    subgraph Recording
-        G[Gradient] --> C[Lossless coder] --> F[(Step file)]
-        O[PyTorch optimizer step] --> K[Compare with Replay's own computation]
-        K -->|same bits: checksum<br/>other bits: exact correction| F
-    end
-    subgraph Going back
-        B[(Last full state)] --> R[Repeat the recorded steps]
-        F --> R --> V[Compare checksums] --> S[Exact weights<br/>and optimizer state]
-    end
-```
+![A step file holds the coded gradient and a checksum or an exact correction. To go back, Replay repeats the recorded steps from the last full copy and compares checksums.](docs/images/how-it-works.svg)
 
 ## Features
 

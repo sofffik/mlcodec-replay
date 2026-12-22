@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 372" width="880" height="372" role="img" aria-labelledby="t d">
+<title id="t">How Replay works</title>
+<desc id="d">Recording: the gradient is coded without loss, the optimizer step of PyTorch is compared with the computation of Replay, both go into a step file. Going back: the recorded steps are repeated from the last full copy, checksums are compared, the result is the exact state.</desc>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#57606a"/></marker></defs>
+<rect x="1" y="1" width="878" height="370" rx="10" fill="#ffffff" stroke="#d0d7de"/>
+<text x="24" y="34" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="16" font-weight="600" fill="#1f2328" text-anchor="start">Recording a step</text>
+<rect x="24" y="52" width="170" height="50" rx="6" fill="#f6f8fa" stroke="#8c959f"/>
+<text x="109" y="82" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="15" font-weight="400" fill="#1f2328" text-anchor="middle">Gradient</text>
+<rect x="270" y="52" width="240" height="50" rx="6" fill="#f6f8fa" stroke="#8c959f"/>
+<text x="390" y="82" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="15" font-weight="400" fill="#1f2328" text-anchor="middle">Lossless coder</text>
+<rect x="24" y="124" width="170" height="50" rx="6" fill="#f6f8fa" stroke="#8c959f"/>
+<text x="109" y="154" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="15" font-weight="400" fill="#1f2328" text-anchor="middle">PyTorch optimizer step</text>
+<rect x="270" y="124" width="240" height="50" rx="6" fill="#f6f8fa" stroke="#8c959f"/>
+<text x="390" y="145" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="15" font-weight="400" fill="#1f2328" text-anchor="middle">Compare with the step</text>
+<text x="390" y="163" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="15" font-weight="400" fill="#1f2328" text-anchor="middle">that Replay computes</text>
+<rect x="640" y="76" width="216" height="74" rx="6" fill="#ddf4ff" stroke="#0969da"/>
+<text x="748" y="118" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="15" font-weight="400" fill="#1f2328" text-anchor="middle">Step file</text>
+<path d="M194 77H268" fill="none" stroke="#57606a" stroke-width="1.6" marker-end="url(#a)"/>
+<path d="M194 149H268" fill="none" stroke="#57606a" stroke-width="1.6" marker-end="url(#a)"/>
+<path d="M510 77H572V103H638" fill="none" stroke="#57606a" stroke-width="1.6" marker-end="url(#a)"/>
+<path d="M510 149H572V123H638" fill="none" stroke="#57606a" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="541" y="170" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12" font-weight="400" fill="#57606a" text-anchor="start">same bits: checksum</text>
+<text x="541" y="186" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12" font-weight="400" fill="#57606a" text-anchor="start">other bits: exact correction</text>
+<path d="M24 212H856" stroke="#d0d7de"/>
+<text x="24" y="244" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="16" font-weight="600" fill="#1f2328" text-anchor="start">Going back</text>
+<rect x="24" y="270" width="170" height="60" rx="6" fill="#ddf4ff" stroke="#0969da"/>
+<text x="109" y="305" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="15" font-weight="400" fill="#1f2328" text-anchor="middle">Last full copy</text>
+<rect x="270" y="270" width="190" height="60" rx="6" fill="#f6f8fa" stroke="#8c959f"/>
+<text x="365" y="296" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="15" font-weight="400" fill="#1f2328" text-anchor="middle">Repeat the</text>
+<text x="365" y="314" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="15" font-weight="400" fill="#1f2328" text-anchor="middle">recorded steps</text>
+<rect x="512" y="270" width="130" height="60" rx="6" fill="#f6f8fa" stroke="#8c959f"/>
+<text x="577" y="296" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="15" font-weight="400" fill="#1f2328" text-anchor="middle">Compare</text>
+<text x="577" y="314" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="15" font-weight="400" fill="#1f2328" text-anchor="middle">checksums</text>
+<rect x="694" y="270" width="162" height="60" rx="6" fill="#dafbe1" stroke="#1a7f37"/>
+<text x="775" y="296" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="15" font-weight="400" fill="#1f2328" text-anchor="middle">Exact weights and</text>
+<text x="775" y="314" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="15" font-weight="400" fill="#1f2328" text-anchor="middle">optimizer state</text>
+<path d="M194 300H268" fill="none" stroke="#57606a" stroke-width="1.6" marker-end="url(#a)"/>
+<path d="M460 300H510" fill="none" stroke="#57606a" stroke-width="1.6" marker-end="url(#a)"/>
+<path d="M642 300H692" fill="none" stroke="#57606a" stroke-width="1.6" marker-end="url(#a)"/>
+<path d="M748 150V232H365V268" fill="none" stroke="#57606a" stroke-width="1.6" marker-end="url(#a)"/>
+</svg>
