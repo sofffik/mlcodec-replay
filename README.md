@@ -35,6 +35,34 @@ takes the slower CPU path. If your PyTorch version computes AdamW in a way Repla
 stored as full states, and after two of them the writer warns and continues on the CPU path. `gpu_writer()` needs all
 parameters on one CUDA device. Up to `max_pending` accepted steps are lost if the process dies.
 
+### Going back
+
+`run.restore(step)` starts at the nearest full state and applies the recorded steps. If the parameters of the optimizer are on a
+CUDA device, the GPU decodes and applies them, and so it does for `verify()` and `resume()`. This needs video memory for a second copy of
+weights and moments. A reader without an optimizer can ask for it with `restore(step, device="cuda")`, and `device="cpu"` turns
+it off. Both ways give the same bits and the same messages about damaged files: the GPU finds the first step it cannot
+confirm, and the CPU applies this one step to name the reason. Without enough video memory the CPU does all of it, with a warning.
+
+### Steps without gradient, for training that repeats exactly
+
+If the same batch on the same machine gives the same bits again, the gradient need not be stored:
+
+```python
+run = Replay.create("run", opt, names, level="adaptive", checkpoint_interval=20, training=TrainingState(model))
+with run.gpu_writer(gradient=False) as writer:
+    for number, batch in enumerate(batches, 1):
+        loss(batch).backward()
+        writer.record()                                      # checksums only, some kilobytes
+
+run.recompute(35, train_step=lambda number: loss(batches[number - 1]).backward())
+```
+
+`recompute()` starts from the last full state, trains again and compares the checksums of all tensors after every step. If a
+step gives other bits, it raises `NotRepeatable` with the step and the names of the tensors, and the optimizer returns to that
+full state. So try `recompute()` after the first few steps. If it fails, record with gradients. `record(gradient=True)`
+keeps the gradient of single steps, and `restore()` works up to the first step without one. To reopen such a
+history with an optimizer, pass the same `train_step` to `Replay.open()`.
+
 A new `level="adaptive"` history needs Replay 1.4 or newer. Histories of all earlier versions can be read and continued.
 The default `level="balanced"` keeps the format of 1.0.
 

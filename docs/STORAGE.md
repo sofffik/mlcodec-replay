@@ -58,6 +58,9 @@ Replay checks that prediction against the actual PyTorch output.
 | State | `delta` | Differences relative to the previous tensor when it matches at least half the sampled words and beats the prediction. |
 | State | `correction` | Differences relative to the predicted tensor in the remaining cases. |
 
+A step recorded with `gradient=False` has a file with the checksums of all arrays after the step and nothing else. `restore()`,
+`diff()` and `what_if()` refuse it with a message, and `verify()` reports it as not readable. Only `recompute()` returns to it.
+
 All streams carry checksums. A sample can guide the choice of reference.
 On the CPU path Replay compares every word before replacing a state stream with a checksum. `gpu_writer()` compares 64-bit
 checksums of each array instead: a difference in one value is always found, a larger accidental one is missed with a
