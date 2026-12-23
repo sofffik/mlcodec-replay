@@ -5,11 +5,24 @@
 Import the names below from `mlcodec_replay`, except where a section names another module. A `*` in a signature means that the
 arguments after it are given by name.
 
+| Section | Names |
+| --- | --- |
+| [Histories](#histories) | [`Replay`](#replay), [`Replay.create`](#replaycreate), [`Replay.open`](#replayopen), [`Replay.resume`](#replayresume), [`verify`](#verify), [`metrics`](#metrics), [`log_metrics`](#log_metrics), [`guard`](#guard), [`events`](#events), [`storage`](#storage), [`restore_many`](#restore_many), [`compact`](#compact), [`rolling_writer`](#rolling_writer), [`dashboard`](#dashboard), [`branches`](#branches), [`grouped_writer`](#grouped_writer), [`async_writer`](#async_writer), [`gpu_writer`](#gpu_writer), [`record`](#record), [`restore`](#restore), [`recompute`](#recompute), [`optimize`](#optimize), [`explore`](#explore), [`what_if`](#what_if), [`diff`](#diff), [`checkout`](#checkout), [`branch`](#branch), [`rollback`](#rollback) |
+| [Writers](#writers) | [`GpuWriter`](#gpuwriter), [`AsyncWriter`](#asyncwriter), [`GroupWriter`](#groupwriter), [`RollingWriter`](#rollingwriter) |
+| [Training state and recovery](#training-state-and-recovery) | [`TrainingState`](#trainingstate), [`Recovery`](#recovery), [`TrainingGuard`](#trainingguard), [`GuardResult`](#guardresult) |
+| [Search results](#search-results) | [`Optimization`](#optimization), [`Candidate`](#candidate), [`Exploration`](#exploration), [`Trial`](#trial) |
+| [Errors](#errors) | [`NotRepeatable`](#notrepeatable) |
+| [Step files](#step-files) | [`TorchStepRecorder`](#torchsteprecorder), [`apply_state`](#apply_state), [`save_base`](#save_base), [`load_base`](#load_base), [`restore`](#restore-2), [`save_step`](#save_step), [`load_step`](#load_step), [`encode_step`](#encode_step), [`step_info`](#step_info), [`step_stats`](#step_stats), [`scalars`](#scalars), [`replay`](#replay-1), [`choose_kind`](#choose_kind) |
+| [Integrations](#integrations) | [`transformers_callback`](#transformers_callback), [`lightning_callback`](#lightning_callback), [`export_metrics`](#export_metrics), [`notebook`](#notebook) |
+| [Distributed training](#distributed-training) | [`DistributedReplay`](#distributedreplay), [`DistributedReplayError`](#distributedreplayerror) |
+
 ## Histories
 
 ### `Replay`
 
-Create a history with Replay.create(), or reopen one with Replay.open().  After backward(), call record() in place of optimizer.step(). A restore moves the live optimizer but never truncates history. Branch to train from an earlier step, or roll back to retain the old tip under a backup name. [source](../mlcodec_replay/_history.py)
+Create a history with Replay.create(), or reopen one with Replay.open().
+
+After backward(), call record() in place of optimizer.step(). A restore moves the live optimizer but never truncates history. Branch to train from an earlier step, or roll back to retain the old tip under a backup name. [source](../mlcodec_replay/_history.py)
 
 | Property | Meaning |
 | --- | --- |
@@ -24,7 +37,16 @@ Create a history with Replay.create(), or reopen one with Replay.open().  After 
 Replay.create(path, optimizer, names=None, *, start_step=0, checkpoint_interval=100, level='balanced', threads=None, training=None, adaptive=False, max_chain_bytes=None)
 ```
 
-Save the initial state on main in a new or empty directory.  Periodically write an independent base. Zero disables periodic bases. max_chain_bytes additionally limits delta bytes per chain. adaptive=True selects compression by stream and shares identical training blocks. level="adaptive" creates a v3 history requiring Replay 1.4 or newer. A v2 history written by Replay 1.3 is continued in its own form. The default "balanced" level preserves v1 compatibility. The separate adaptive storage flag works with either format.
+Save the initial state on main in a new or empty directory.
+
+- names: model.named_parameters(). Without it the parameters are called p&lt;group>.&lt;index>.
+- start_step: the number of the present state. It does not change the counters of the optimizer.
+- checkpoint_interval: write a full state every so many steps. Zero writes only the first one.
+- level: "balanced" writes version 1, which older releases read. "adaptive" is the most compact form and the one for gpu_writer(). It writes version 3, which needs Replay 1.4 or newer.
+- threads: for coding on the CPU. The default is one for each processor.
+- training: a TrainingState, to continue after a crash with the same batches and random numbers.
+- adaptive: store full states and training state more compactly. It works with every level.
+- max_chain_bytes: also write a full state when the steps after the last one take more bytes than this.
 
 #### `Replay.open`
 
@@ -32,7 +54,9 @@ Save the initial state on main in a new or empty directory.  Periodically write 
 Replay.open(path, optimizer=None, names=None, *, branch='main', level=None, threads=None, training=None, train_step=None)
 ```
 
-Reopen a branch, inheriting its format and applying the tip to an optional optimizer.  train_step is for a history with steps without gradient, see recompute().
+Open a branch at its latest step. With an optimizer, load this state into it.
+
+Without an optimizer the handle only reads, and PyTorch is not needed. Pass the same names and a matching TrainingState as at creation. Leave out level to keep the recorded form. train_step is for a history with steps without gradient, see recompute().
 
 #### `Replay.resume`
 
@@ -40,7 +64,9 @@ Reopen a branch, inheriting its format and applying the tip to an optional optim
 Replay.resume(path, optimizer=None, names=None, *, branch='main', level=None, threads=None, training=None)
 ```
 
-Resume the latest verified finite state. Keep a damaged source branch intact.
+Check every step of the branch, and continue from the latest usable one.
+
+If the tip is damaged or not finite, this makes a new branch and leaves the old one as it is. The attribute recovery holds the result, a Recovery. The arguments are those of open().
 
 #### `verify`
 
@@ -48,7 +74,9 @@ Resume the latest verified finite state. Keep a damaged source branch intact.
 verify(branch=None)
 ```
 
-Return per-step integrity and finiteness diagnostics without changing the cursor.
+Check every step of a branch without changing the cursor.
+
+Return a list with one dict for each step: step, valid, and reason, which is None for a good step. A step with NaN or infinity in its state is reported too.
 
 #### `metrics`
 
@@ -72,7 +100,7 @@ Merge late scalar observations into the current tip, including its shared aliase
 guard(**options)
 ```
 
-Monitor synchronous updates and restart from a good step on anomalies.
+Return a TrainingGuard, which refuses bad updates and goes back to a good step. The options are listed there.
 
 #### `events`
 
@@ -144,7 +172,9 @@ Commit a short synchronous block of updates in one SQLite transaction.
 async_writer(*, max_pending=2, commit_every=1)
 ```
 
-Yield a bounded, ordered background writer and drain it before exit.  Call writer.record() in place of optimizer.step(). Its return value is the live step. Use writer.flush() for a durability barrier. While the context is active, this handle's step tracks completed commits. With commit_every > 1, publish entire groups atomically. flush() and context exit commit a final partial group. At most max_pending accepted steps can be lost on process exit.
+Yield a bounded, ordered background writer and drain it before exit.
+
+Call writer.record() in place of optimizer.step(). Its return value is the live step. Use writer.flush() for a durability barrier. While the context is active, this handle's step tracks completed commits. With commit_every > 1, publish entire groups atomically. flush() and context exit commit a final partial group. At most max_pending accepted steps can be lost on process exit.
 
 #### `gpu_writer`
 
@@ -152,7 +182,11 @@ Yield a bounded, ordered background writer and drain it before exit.  Call write
 gpu_writer(*, max_pending=2, gradient=True)
 ```
 
-Yield a background writer that codes the gradients on the GPU and drain it before exit.  For AdamW(fused=True) with all parameters on one CUDA device, and a history of level="adaptive". Use writer.record() in place of optimizer.step(). In a settled run little more than the coded gradient is copied to the host, except at periodic checkpoints. The steps are ordinary ones: any CPU restores them. Every update is compared with the recorded recipe by 64-bit checksums. A step that differs is stored as a full state, copied at the next call. So change parameters only in after_step. The first step of a new optimizer, and a PyTorch version with another recipe, use the CPU path. At most max_pending accepted steps can be lost on process exit. After an error the optimizer returns to the last stored step.  gradient=False, here or in one record() call, stores a step without its gradient: only checksums of the new state, a few kilobytes. restore() cannot return to such a step, but recompute() can: it trains it again and checks that every bit agrees. This suits training that repeats exactly. Use checkpoint_interval to limit the way back.
+Yield a background writer that codes the gradients on the GPU and drain it before exit.
+
+For AdamW(fused=True) with all parameters on one CUDA device, and a history of level="adaptive". Use writer.record() in place of optimizer.step(). In a settled run little more than the coded gradient is copied to the host, except at periodic checkpoints. The steps are ordinary ones: any CPU restores them. Every update is compared with the recorded recipe by 64-bit checksums. A step that differs is stored as a full state, copied at the next call. So change parameters only in after_step. The first step of a new optimizer, and a PyTorch version with another recipe, use the CPU path. At most max_pending accepted steps can be lost on process exit. After an error the optimizer returns to the last stored step.
+
+gradient=False, here or in one record() call, stores a step without its gradient: only checksums of the new state, a few kilobytes. restore() cannot return to such a step, but recompute() can: it trains it again and checks that every bit agrees. This suits training that repeats exactly. Use checkpoint_interval to limit the way back.
 
 #### `record`
 
@@ -160,7 +194,9 @@ Yield a background writer that codes the gradients on the GPU and drain it befor
 record(*, profile=False, metrics=None, after_step=None)
 ```
 
-Run exactly one optimizer update, commit it, and return its step number.  Refuse stale writers and unrecorded changes before updating the optimizer. If the update or publication fails, restore the pre-step tensors. Supply scalar metrics and an optional zero-argument after_step hook (e.g. scheduler.step), run before capturing the new training state. With profile=True, expose wall-clock phases in last_record_ms on success. Any new attempt clears the previous timing report.
+Run exactly one optimizer update, commit it, and return its step number.
+
+Refuse stale writers and unrecorded changes before updating the optimizer. If the update or publication fails, restore the pre-step tensors. Supply scalar metrics and an optional zero-argument after_step hook (e.g. scheduler.step), run before capturing the new training state. With profile=True, expose wall-clock phases in last_record_ms on success. Any new attempt clears the previous timing report.
 
 #### `restore`
 
@@ -168,7 +204,9 @@ Run exactly one optimizer update, commit it, and return its step number.  Refuse
 restore(step=None, *, device=None)
 ```
 
-Select a step (default tip), apply it if bound, and return its NumPy state.  device: "cuda" lets the GPU apply the recorded steps, "cpu" the CPU. The result is the same. The default is the GPU if the parameters of a bound optimizer are there. If the state does not fit into the free video memory, it goes through the GPU in slices.
+Select a step (default tip), apply it if bound, and return its NumPy state.
+
+device: "cuda" lets the GPU apply the recorded steps, "cpu" the CPU. The result is the same. The default is the GPU if the parameters of a bound optimizer are there. If the state does not fit into the free video memory, it goes through the GPU in slices.
 
 #### `recompute`
 
@@ -176,7 +214,9 @@ Select a step (default tip), apply it if bound, and return its NumPy state.  dev
 recompute(step=None, *, train_step)
 ```
 
-Return to a step (default tip) that was recorded without its gradient, by training again. Return its number.  Starts from the nearest state on the way that restore() can read. train_step(number) computes the gradients of that absolute step, exactly as in training. Replay owns zero_grad and optimizer.step, sets the recorded optimizer settings and a TrainingState, and compares the checksums of all tensors after every step. If the training does not repeat exactly, it returns to the last stored state and raises NotRepeatable with the step and the tensors.
+Return to a step (default tip) that was recorded without its gradient, by training again. Return its number.
+
+Starts from the nearest state on the way that restore() can read. train_step(number) computes the gradients of that absolute step, exactly as in training. Replay owns zero_grad and optimizer.step, sets the recorded optimizer settings and a TrainingState, and compares the checksums of all tensors after every step. If the training does not repeat exactly, it returns to the last stored state and raises NotRepeatable with the step and the tensors.
 
 #### `optimize`
 
@@ -192,7 +232,9 @@ Run grid or Bayesian trials. Optionally prune weak runs and adopt the winner.
 explore(step, *, learning_rates, horizon, train_step, evaluate, mode='min', batches=None)
 ```
 
-Train one persistent branch per learning rate from a recorded step.  train_step(number) computes gradients for the next absolute step. With batches, train_step(number, batch) receives a fresh copy of the same item for each rate. Replay owns zero_grad, optimizer.step and recording. evaluate() returns a final scalar under torch.no_grad(). Use checkout(result.best_branch) to adopt a winning continuation.
+Train one persistent branch per learning rate from a recorded step.
+
+train_step(number) computes gradients for the next absolute step. With batches, train_step(number, batch) receives a fresh copy of the same item for each rate. Replay owns zero_grad, optimizer.step and recording. evaluate() returns a final scalar under torch.no_grad(). Use checkout(result.best_branch) to adopt a winning continuation.
 
 #### `what_if`
 
@@ -200,7 +242,9 @@ Train one persistent branch per learning rate from a recorded step.  train_step(
 what_if(step, *, lr)
 ```
 
-Preview one recorded update at a common learning rate as a NumPy state.  Reuses the stored gradient without changing the cursor, optimizer or files. Changed groups use the CPU recipe without the original corrections. Full checkpoints have no gradient and cannot be previewed.
+Preview one recorded update at a common learning rate as a NumPy state.
+
+Reuses the stored gradient without changing the cursor, optimizer or files. Changed groups use the CPU recipe without the original corrections. Full checkpoints have no gradient and cannot be previewed.
 
 #### `diff`
 
@@ -209,6 +253,8 @@ diff(first, second, *, other_branch=None)
 ```
 
 Compare two recorded states without touching the live optimizer or cursor.
+
+Return a dict: parameters, changed (both count weights only), and tensors[name][part] with status, total, changed, max_abs and mean_abs. The parts are w, m, v and step for Adam, w and buf for SGD. Bits are compared, not values. other_branch: the branch of the second step.
 
 #### `checkout`
 
@@ -255,7 +301,9 @@ Use Replay.gpu_writer() to create and drain a writer. [source](../mlcodec_replay
 record(*, metrics=None, after_step=None, gradient=None)
 ```
 
-Update once and return the step number. The step is stored in the background.  gradient=False stores only checksums of the new state: see Replay.gpu_writer(). The first step always has its gradient.
+Update once and return the step number. The step is stored in the background.
+
+gradient=False stores only checksums of the new state: see Replay.gpu_writer(). The first step always has its gradient.
 
 #### `flush`
 
@@ -336,7 +384,13 @@ Call in place of optimizer.step(). Return the committed step.
 
 ### `TrainingState`
 
-Capture model buffers, training flags, RNGs and optional stateful components.  Bind this to the same model as the optimizer. The scheduler and sampler must provide state_dict() and load_state_dict(). Each must accept its own previously saved state, with any tensors supplied on CPU. Pass explicit torch.Generator objects by name, for example generators={"data": gen}. The default CUDA RNGs are tracked on devices used by the model. [source](../mlcodec_replay/_training.py)
+```python
+TrainingState(model, *, scheduler=None, sampler=None, generators=None)
+```
+
+Capture model buffers, training flags, RNGs and optional stateful components.
+
+Bind this to the same model as the optimizer. The scheduler and sampler must provide state_dict() and load_state_dict(). Each must accept its own previously saved state, with any tensors supplied on CPU. Pass explicit torch.Generator objects by name, for example generators={"data": gen}. The default CUDA RNGs are tracked on devices used by the model. [source](../mlcodec_replay/_training.py)
 
 #### `capture`
 
@@ -361,6 +415,10 @@ Result of Replay.resume(). A healthy tip keeps its original branch. [source](../
 Fields: `source: str`, `branch: str`, `requested_step: int`, `step: int`, `reason: Optional[str]`.
 
 ### `TrainingGuard`
+
+```python
+TrainingGuard(run, *, loss='loss', validation='val_loss', spike_factor=4.0, max_grad_norm=None, patience=None, min_delta=0.0, lr_factor=0.5, min_lr=1e-08, weight_decay_factor=1.0, max_weight_decay=1.0, max_recoveries=3)
+```
 
 Inspect pre-update metrics and gradients. Fork instead of committing an unsafe update. [source](../mlcodec_replay/_guard.py)
 
@@ -440,7 +498,13 @@ Training a recorded step again gave other bits. step: the first such step. tenso
 
 ### `TorchStepRecorder`
 
-Record float32 AdamW, Adam (without weight decay) or SGD optimizer steps.  Pass model.named_parameters() as names, or use positional names p<group>.<index>. Keep the optimizer's parameters and their order fixed for this recorder. [source](../mlcodec_replay/_torch.py)
+```python
+TorchStepRecorder(optimizer, names=None, level=1, threads=None)
+```
+
+Record float32 AdamW, Adam (without weight decay) or SGD optimizer steps.
+
+Pass model.named_parameters() as names, or use positional names p&lt;group>.&lt;index>. Keep the optimizer's parameters and their order fixed for this recorder. [source](../mlcodec_replay/_torch.py)
 
 #### `state`
 
@@ -448,7 +512,9 @@ Record float32 AdamW, Adam (without weight decay) or SGD optimizer steps.  Pass 
 state()
 ```
 
-A CPU copy of weights and optimizer state, including each Adam step counter.  Use the state before the first recorded update as the replay base. An Adam parameter with no updates has a zero counter and no moment arrays yet.
+A CPU copy of weights and optimizer state, including each Adam step counter.
+
+Use the state before the first recorded update as the replay base. An Adam parameter with no updates has a zero counter and no moment arrays yet.
 
 #### `before_step`
 
@@ -472,7 +538,9 @@ Call immediately after optimizer.step(). Return the file size in bytes.
 apply_state(optimizer, state, names=None)
 ```
 
-Restore parameters, moments, per-parameter Adam counters and SGD buffers.  Use the original optimizer settings and naming scheme. Legacy Adam snapshots with moments need their actual counters supplied as 'step' arrays. The step files alone cannot determine those counters from an arbitrary starting point. [source](../mlcodec_replay/_torch.py)
+Restore parameters, moments, per-parameter Adam counters and SGD buffers.
+
+Use the original optimizer settings and naming scheme. Legacy Adam snapshots with moments need their actual counters supplied as 'step' arrays. The step files alone cannot determine those counters from an arbitrary starting point. [source](../mlcodec_replay/_torch.py)
 
 ### `save_base`
 
@@ -536,7 +604,9 @@ Return the verified header from a path or bytes. Does not read or decode disk pa
 step_stats(src)
 ```
 
-Account for the bytes of a step from its verified header alone.  Only updated parameters contribute to the count. Gradient values are grouped by their storage dtype. Corrections include stream overhead even when the prediction is exact. Payload integrity requires load_step(). [source](../mlcodec_replay/_step.py)
+Account for the bytes of a step from its verified header alone.
+
+Only updated parameters contribute to the count. Gradient values are grouped by their storage dtype. Corrections include stream overhead even when the prediction is exact. Payload integrity requires load_step(). [source](../mlcodec_replay/_step.py)
 
 ### `scalars`
 
@@ -588,7 +658,9 @@ Return a Lightning Callback for one automatically optimized FP32 model. [source]
 export_metrics(run, *, tensorboard=None, mlflow=None, wandb=None, branch=None, start=None, stop=None, prefix='')
 ```
 
-Send an inclusive range to caller-provided clients. Return the number of steps sent.  Pass a TensorBoard SummaryWriter, the MLflow module inside an active run, and/or a W&B Run. This function never starts a tracker, signs in or uploads weights. Use a fresh W&B run for each branch to keep steps increasing. [source](../mlcodec_replay/integrations.py)
+Send an inclusive range to caller-provided clients. Return the number of steps sent.
+
+Pass a TensorBoard SummaryWriter, the MLflow module inside an active run, and/or a W&B Run. This function never starts a tracker, signs in or uploads weights. Use a fresh W&B run for each branch to keep steps increasing. [source](../mlcodec_replay/integrations.py)
 
 ### `notebook`
 
@@ -604,7 +676,9 @@ In `mlcodec_replay.distributed`.
 
 ### `DistributedReplay`
 
-Call create, record and resume in the same order on every rank.  DDP synchronizes gradients when the caller invokes loss.backward(). Each rank keeps its own ordinary history, including local RNG and sampler state when a TrainingState is provided. [source](../mlcodec_replay/distributed.py)
+Call create, record and resume in the same order on every rank.
+
+DDP synchronizes gradients when the caller invokes loss.backward(). Each rank keeps its own ordinary history, including local RNG and sampler state when a TrainingState is provided. [source](../mlcodec_replay/distributed.py)
 
 | Property | Meaning |
 | --- | --- |
@@ -639,3 +713,7 @@ Commit one synchronized update and check exact replica agreement.
 ### `DistributedReplayError`
 
 All participants must resume before recording any further steps. [source](../mlcodec_replay/distributed.py)
+
+---
+
+Previous: [Troubleshooting](troubleshooting.md) · [All pages](README.md) · Next: [Compatibility](compatibility.md)

@@ -1,5 +1,11 @@
 blank_issues_enabled: true
 contact_links:
+  - name: Troubleshooting
+    url: https://github.com/sofffik/mlcodec-replay/blob/main/docs/troubleshooting.md
+    about: Error messages, what causes them and what to do
+  - name: Security problem
+    url: https://github.com/sofffik/mlcodec-replay/blob/main/SECURITY.md
+    about: Read this first. Do not describe a vulnerability in public
   - name: Commercial licence
     url: https://github.com/sofffik/mlcodec-replay/blob/main/COMMERCIAL.md
     about: How to ask for a licence for commercial use

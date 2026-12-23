@@ -5,7 +5,7 @@
 [![Licence: PolyForm Noncommercial](https://img.shields.io/badge/licence-PolyForm%20Noncommercial%201.0.0-blue)](LICENSE.md)
 ![Python 3.8+](https://img.shields.io/badge/python-3.8%2B-blue)
 ![PyTorch: AdamW, Adam, SGD](https://img.shields.io/badge/PyTorch-AdamW%20%7C%20Adam%20%7C%20SGD-ee4c2c)
-[![Changelog](https://img.shields.io/badge/changelog-1.4.0-informational)](CHANGELOG.md)
+[![Changelog](https://img.shields.io/badge/changelog-1.4.1-informational)](CHANGELOG.md)
 
 [Documentation](docs/README.md) · [Getting started](docs/getting-started.md) · [API reference](docs/api.md) · [Results](docs/results.md) · [Changelog](CHANGELOG.md)
 
@@ -37,10 +37,10 @@ python -m pip install ".[torch]"
 The build needs a C compiler: Clang or GCC. On 64-bit Windows a ready package needs none:
 
 ```bash
-python -m pip install https://github.com/sofffik/mlcodec-replay/releases/download/v1.4.0/mlcodec_replay-1.4.0-py3-none-win_amd64.whl
+python -m pip install https://github.com/sofffik/mlcodec-replay/releases/download/v1.4.1/mlcodec_replay-1.4.1-py3-none-win_amd64.whl
 ```
 
-x86-64 processors need FMA. To read histories without PyTorch, use `python -m pip install .`
+x86-64 processors need FMA. [Compatibility](docs/compatibility.md) lists what was tested. To read histories without PyTorch, use `python -m pip install .`
 
 ## Quick start
 
@@ -103,8 +103,8 @@ full state, about 3 s here, and then needs 0.13 s for each step. Training a step
 - **Model:** dense FP32 parameters. Training under BF16 autocast is supported, parameters stored as BF16 are not.
 - **One GPU.** `gpu_writer()` needs a fused AdamW with all parameters on one CUDA device. FSDP, ZeRO and tensor parallelism are not
   supported. Distributed recording covers [DDP on the CPU](docs/distributed.md).
-- **Video memory.** Restoring on the GPU needs room for a second copy of weights and moments. Without it the CPU does the work, exactly
-  but slower.
+- **Video memory.** Restoring on the GPU is fastest with room for a second copy of weights and moments. With less, the state goes through
+  the GPU in slices. On an almost full card the CPU does the work, exactly but slower.
 - **Training guard** works with direct recording only, not with `gpu_writer()`.
 - **Largest model measured:** 162 million parameters.
 - Checksums find damage. They do not protect from forgery.
@@ -113,14 +113,15 @@ full state, about 3 s here, and then needs 0.13 s for each step. Training a step
 
 | | |
 | --- | --- |
-| **Start** | [Getting started](docs/getting-started.md) · [Recording](docs/recording.md) · [Restoring and branching](docs/restoring.md) · [Resuming](docs/resuming.md) |
+| **Start** | [Getting started](docs/getting-started.md) · [Concepts](docs/concepts.md) · [Recording](docs/recording.md) · [Restoring and branching](docs/restoring.md) · [Resuming](docs/resuming.md) |
 | **Tools** | [Dashboard](docs/dashboard.md) · [Command line](docs/command-line.md) · [Training guard](docs/guard.md) · [Settings search](docs/search.md) · [Integrations](docs/integrations.md) |
-| **Reference** | [API](docs/api.md) · [Storage](docs/storage.md) · [Step files](docs/step-files.md) |
-| **Background** | [Results](docs/results.md) · [Related work](docs/related-work.md) |
+| **Help** | [Troubleshooting](docs/troubleshooting.md) · [Compatibility](docs/compatibility.md) |
+| **Reference** | [API](docs/api.md) · [Storage](docs/storage.md) · [Retention](docs/retention.md) · [Step files](docs/step-files.md) |
+| **Background** | [Results](docs/results.md) · [Related work](docs/related-work.md) · [Architecture](docs/architecture.md) |
 
 ## Contributing and security
 
-Bug reports are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md). For histories from people you do not trust, read
+Bug reports are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md) and the [code of conduct](CODE_OF_CONDUCT.md). For histories from people you do not trust, read
 [SECURITY.md](SECURITY.md) first.
 
 ## Citation
@@ -130,7 +131,7 @@ Bug reports are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md). For histories f
   author  = {Budman, Sofia},
   title   = {MLCodec Replay: a lossless history of every optimizer step},
   year    = {2026},
-  version = {1.4.0},
+  version = {1.4.1},
   url     = {https://github.com/sofffik/mlcodec-replay}
 }
 ```

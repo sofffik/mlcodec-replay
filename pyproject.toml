@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mlcodec-replay"
-version = "1.4.0"
+version = "1.4.1"
 description = "Lossless per-step training checkpoints for AdamW, Adam and SGD"
 readme = "README.md"
 requires-python = ">=3.8"

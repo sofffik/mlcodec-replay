@@ -8,7 +8,45 @@
 | Background | `run.async_writer()` | the model is on the CPU, or the optimizer is not a fused AdamW |
 | From the GPU | `run.gpu_writer()` | fused AdamW with all parameters on one CUDA device, none of them empty |
 
-[Getting started](getting-started.md) shows the direct way.
+[Getting started](getting-started.md) shows the direct way. Two more ways serve special cases: [`grouped_writer()`](storage.md#commit-groups) for
+short groups of small steps, and [`rolling_writer()`](retention.md#rotate-during-training) to keep only the latest steps.
+
+## In your training loop
+
+`record()` replaces one line, `optimizer.step()`. Everything that must happen before the update stays before it. What follows the update goes into
+`after_step`:
+
+```python
+import torch
+from mlcodec_replay import Replay, TrainingState
+
+model = torch.nn.Sequential(torch.nn.Linear(8, 16), torch.nn.Dropout(0.1), torch.nn.Linear(16, 1))
+opt = torch.optim.AdamW(model.parameters(), lr=0.001)
+schedule = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=10)
+run = Replay.create("loop-run", opt, model.named_parameters(), training=TrainingState(model, scheduler=schedule))
+
+for _ in range(10):
+    opt.zero_grad(set_to_none=True)
+    for _ in range(4):                                       # gradient accumulation
+        x = torch.randn(16, 8)
+        loss = (model(x) - x[:, :1]).square().mean() / 4
+        loss.backward()
+    torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+    run.record(metrics={"last_loss": 4 * loss.item()}, after_step=schedule.step)
+```
+
+| Part of the loop | Where it goes |
+| --- | --- |
+| Gradient accumulation | Before `record()`. One `record()` for each update, not for each batch |
+| Gradient clipping | Before `record()`. The clipped gradient is stored |
+| BF16 autocast | Around the forward pass, as usual. The parameters stay FP32 |
+| Learning-rate scheduler | `after_step=schedule.step`, and `TrainingState(model, scheduler=schedule)`. If you call it after `record()`, a restored step has the learning rate from before the call |
+| Changes of the weights by hand, for example limits | In `after_step`. Changes at another time stop the next `record()` with an error |
+| Validation, logging | Anywhere between two calls. `run.log_metrics()` adds numbers to the latest step |
+| Gradient scaler for FP16 | Not supported |
+
+`record()` of every writer takes `metrics=` and `after_step=` too. With `gpu_writer()`, an `after_step` that changes weights
+forces the slower CPU path.
 
 ## From the GPU
 
@@ -162,7 +200,7 @@ iteration separately to assess the effect on training throughput.
   GPU tensors still need a CPU transfer. Time and memory depend on the full model.
   For snapshots of at least 8 MiB, Replay can compute the new checksum while encoding
   a delta if the codec has a spare CPU worker. Pass `threads=1` to keep both serial.
-  The benchmark below measures the lower-level codec, excluding this history management.
+  [The benchmark of the first step format](../CONTRIBUTING.md#the-first-step-format) measures the lower-level codec without this history management.
 - Use the same optimizer class, execution modes, names, original shapes and parameter
   groups when reopening. Group settings include numeric learning rates, weight decay
   and relevant Adam or SGD coefficients. Tensor-valued learning rates and training
@@ -170,6 +208,9 @@ iteration separately to assess the effect on training throughput.
 
 ## Supported optimizers
 
-- Supported optimizers are PyTorch AdamW, Adam with zero weight decay and SGD with or
-  without momentum. Use dense FP32 parameters and gradients, fixed parameter groups and
-  consistent names. AMSGrad, maximize and differentiable optimizers are unsupported.
+PyTorch AdamW, Adam with zero weight decay, and SGD, with dense FP32 parameters and gradients, fixed parameter groups and
+consistent names. [Compatibility](compatibility.md) has the full list and says which function works with which optimizer.
+
+---
+
+Previous: [Concepts](concepts.md) · [All pages](README.md) · Next: [Restoring, comparing and branching](restoring.md)

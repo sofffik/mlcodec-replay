@@ -4,6 +4,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 [Semantic Versioning](https://semver.org/). Versions up to 1.3 were developed inside the
 [mlcodec](https://github.com/sofffik/mlcodec) repository.
 
+## [1.4.1] - 2026-12-23
+
+### Changed
+
+- Going back on the GPU no longer needs video memory for a second copy of the state. If it does not fit, it goes through the GPU in slices.
+
+### Added
+
+- Documentation: concepts, troubleshooting, compatibility, architecture, and how to put Replay into a training loop.
+- Code of conduct, template for pull requests, form for feature requests.
+
+### Fixed
+
+- The help of `mlcodec-replay demo --level` named the wrong version.
+
 ## [1.4.0] - 2026-12-22
 
 ### Added
@@ -44,6 +59,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - `TrainingState`, `verify()`, `resume()`, `optimize()`, HTML reports, local interface and the `mlcodec-replay` command.
 - The step format `MLRSTEP1` is frozen: later versions read it.
 
+[1.4.1]: https://github.com/sofffik/mlcodec-replay/releases/tag/v1.4.1
 [1.4.0]: https://github.com/sofffik/mlcodec-replay/releases/tag/v1.4.0
 [1.3.0]: https://github.com/sofffik/mlcodec/commit/df14ad3
 [1.2.0]: https://github.com/sofffik/mlcodec/commit/c1fcca2

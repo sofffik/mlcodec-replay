@@ -2,7 +2,9 @@
 
 ## Report a bug
 
-Open [an issue](https://github.com/sofffik/mlcodec-replay/issues/new/choose) with the version of Replay, PyTorch and the GPU, the smallest
+The [code of conduct](CODE_OF_CONDUCT.md) applies here.
+
+Look into [Troubleshooting](docs/troubleshooting.md) first. Then open [an issue](https://github.com/sofffik/mlcodec-replay/issues/new/choose) with the version of Replay, PyTorch and the GPU, the smallest
 example that shows the problem, and the whole error message. Wrong bits after `restore()` are always a bug.
 
 ## Change the code
@@ -14,6 +16,7 @@ distribute them under this licence and under commercial licences, see [LICENSE.m
 
 ```bash
 python -m pip install numpy torch pytest zstandard
+python -m pip install ziglang           # only on Windows, or without Clang and GCC
 python build_lib.py                     # again after every change in src_c
 python -m pytest -q tests               # the GPU tests are skipped without CUDA
 ```
@@ -37,12 +40,13 @@ A change is ready when:
 | `checks/` | Longer validation runs |
 | `docs/` | Documentation. `docs/api.md` is generated |
 
+[Architecture](docs/architecture.md) explains the modules, the way of a step through them, and how to add an optimizer.
+
 ## Check the restart
 
 With the native libraries built, run the restart checks.
 
 ```bash
-python build_lib.py
 python -m unittest discover -s tests -p 'test_replay_restart.py'
 ```
 
@@ -50,9 +54,7 @@ The test writer exits abruptly after step 17. A fresh trainer checks every
 remaining loss, parameter, BatchNorm buffer, AdamW moment and counter through
 step 40 against an uninterrupted run. The suite also injects a failed write
 at a scheduler change and retries that batch. Both paths exercise synchronous
-and background recording. For additional checks covering damaged histories,
-searches and the dashboard, use the pattern `'test_replay*.py'`.
-
+and background recording.
 
 ## Measure
 
@@ -67,8 +69,7 @@ Both train Pythia-160m on WikiText-2 and need `datasets` and `transformers`. `be
 
 ### Compression levels on the CPU
 
-From the repository root with the standalone package, PyTorch and
-scikit-learn installed, use fresh JSON filenames for each run.
+From the repository root, with the package, PyTorch and scikit-learn installed, use fresh JSON filenames for each run.
 
 ```bash
 python benchmarks/replay_adaptive.py --json paired.json

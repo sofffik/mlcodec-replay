@@ -16,10 +16,12 @@ python -m pip install ".[torch]"
 | PyTorch | Only for recording. Reading works with NumPy alone |
 | CUDA | Only for recording and restoring on the GPU |
 
+[Compatibility](compatibility.md) says which systems and versions were tested.
+
 Ready package for 64-bit Windows, without a compiler. Install PyTorch separately:
 
 ```bash
-python -m pip install https://github.com/sofffik/mlcodec-replay/releases/download/v1.4.0/mlcodec_replay-1.4.0-py3-none-win_amd64.whl
+python -m pip install https://github.com/sofffik/mlcodec-replay/releases/download/v1.4.1/mlcodec_replay-1.4.1-py3-none-win_amd64.whl
 ```
 
 ## Record a first history
@@ -61,20 +63,15 @@ assert all(row["valid"] for row in run.verify())
 
 The same from a terminal: `mlcodec-replay verify first-run`.
 
-## Words used in these pages
-
-| Word | Meaning |
-| --- | --- |
-| History | A directory with an index and one file for every step |
-| Step | One optimizer update |
-| Full state | A complete copy of weights and optimizer state, written every `checkpoint_interval` steps |
-| Branch | A line of steps with a name. The first one is `main` |
-| Tip, `run.head` | The latest step of the branch |
-| Cursor, `run.step` | The step that is selected now |
-| Level | How steps are coded. `"balanced"` is the default, `"adaptive"` is the most compact and the one for the GPU |
-
 ## Next
 
+- Put Replay into a real loop, with clipping, accumulation and a scheduler: [In your training loop](recording.md#in-your-training-loop)
 - Large model on a GPU: [Recording from the GPU](recording.md#from-the-gpu)
 - Continue after a crash: [Resuming](resuming.md)
 - Compare two steps or try something else from a step: [Restoring, comparing and branching](restoring.md)
+- What a history contains, and the words used in these pages: [Concepts](concepts.md)
+- Something went wrong: [Troubleshooting](troubleshooting.md)
+
+---
+
+[All pages](README.md) · Next: [Concepts](concepts.md)

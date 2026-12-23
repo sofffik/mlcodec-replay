@@ -1,4 +1,4 @@
-# Keep a bounded training history
+# Retention
 
 Use `compact` to export a smaller, self-contained copy of an existing branch.
 Use `rolling_writer` to train on an independent copy and rotate that copy as it
@@ -85,3 +85,7 @@ rotation, start another writer in a fresh directory from this reopened handle.
   history may exceed the requested budget. Inspect `RollingWriter.open(...)`
   before resuming to avoid repeating that step. If the process stops abruptly,
   the same pointer identifies the last published generation.
+
+---
+
+Previous: [Storage](storage.md) · [All pages](README.md) · Next: [Step files](step-files.md)

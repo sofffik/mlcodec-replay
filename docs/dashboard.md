@@ -129,3 +129,7 @@ verification is requested.
 Keep the printed loopback URL private. Only explicit actions create a branch,
 recover a damaged tip or export an NPZ. Browsing and comparing steps leave
 the training model and its selected branch untouched.
+
+---
+
+Previous: [Resuming](resuming.md) · [All pages](README.md) · Next: [Command line](command-line.md)

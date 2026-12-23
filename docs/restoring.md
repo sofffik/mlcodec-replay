@@ -71,7 +71,8 @@ files once. It checks the index on both paths and verifies each distinct endpoin
 ## Restoring on the GPU
 
 `run.restore(step)` starts at the nearest full state and applies the recorded steps. If the parameters of the optimizer are on a
-CUDA device, the GPU decodes and applies them, and so it does for `verify()` and `resume()`. If a second copy of
+CUDA device and the history has `level="adaptive"` of Replay 1.4 or newer, the GPU decodes and applies them, and so it does for
+`verify()` and `resume()`. If a second copy of
 weights and moments does not fit into the free video memory, it goes through the GPU in slices, each through all steps. A reader without an optimizer can ask for it with `restore(step, device="cuda")`, and `device="cpu"` turns
 it off. Both ways give the same bits and the same messages about damaged files: the GPU finds the first step it cannot
 confirm, and the CPU applies this one step to name the reason. With almost no free video memory the CPU does all of it, with a warning.
@@ -114,3 +115,7 @@ for rate in (0.0001, 0.001, 0.003):
   optimizer settings and the selected step alone. To train beyond a changed
   update, branch at the preceding step and recompute gradients on that branch.
   The original future gradients belong to the original trajectory.
+
+---
+
+Previous: [Recording](recording.md) · [All pages](README.md) · Next: [Resuming](resuming.md)

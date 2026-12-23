@@ -149,7 +149,7 @@ Retraining with different dependencies can change the trajectory.
 
 From the repository root on Python 3.12, run the following in a fresh environment.
 A CPU version of Torch is sufficient. If it is already installed, skip the first
-command. In the validation ZIP, install the archive in `dist/` instead of `./replay`.
+command.
 
 ```bash
 python -m pip install torch==2.14.1 --index-url https://download.pytorch.org/whl/cpu

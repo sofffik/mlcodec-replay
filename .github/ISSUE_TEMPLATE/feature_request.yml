@@ -1,0 +1,32 @@
+name: Feature request
+description: Something is missing or could work better
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What do you want to do
+      description: Describe the training or the question first, then what stops you today.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What should Replay do
+      description: If you have an idea for the call or the option, write it here.
+    validations:
+      required: false
+  - type: textarea
+    id: setting
+    attributes:
+      label: Your setting
+      description: Optimizer, precision (FP32, BF16 autocast), number of parameters, number and type of GPUs
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: What do you use now
+      description: Other tools or workarounds, and what is wrong with them
+    validations:
+      required: false

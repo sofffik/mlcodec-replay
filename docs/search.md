@@ -1,4 +1,4 @@
-# Choosing optimizer settings within a training budget
+# Settings search
 
 `Replay.optimize()` trains real branches from a selected step. The default
 `strategy="grid"` evaluates all combinations in the supplied order. Choose
@@ -13,7 +13,7 @@ A learning rate that helps on one update can hurt after several more.
 steps 4 through 23 with fresh gradients on each branch. A full checkpoint
 can also be the starting point.
 
-Reopen the `experiment` history from the branch example above. This grid
+Reopen the `experiment` history from the [example of branches](restoring.md#a-complete-example). This grid
 compares six combinations of learning rate and weight decay, for 120 new
 optimizer updates. Each candidate sees the same inputs by step number and
 the same held-out validation set.
@@ -100,7 +100,7 @@ standalone CPU example with
 
 ## Reproducible CPU example
 
-Run this example with PyTorch and the standalone package installed. It fits a
+It fits a
 linear model on synthetic samples. The validation inputs are separate from
 the training batches. Every candidate starts with identical weights and gets
 the same sequence of batches.
@@ -225,3 +225,7 @@ retains the recorded branches. Completed studies publish scores and any
 intermediate measurements in one SQLite transaction. If a callback raises,
 the original training handle is restored and no partial ranking is published.
 Already recorded steps and initial forks remain available.
+
+---
+
+Previous: [Training guard](guard.md) · [All pages](README.md) · Next: [Integrations](integrations.md)

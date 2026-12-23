@@ -115,13 +115,15 @@ class Replay:
                level="balanced", threads=None, training=None, adaptive=False, max_chain_bytes=None):
         """Save the initial state on main in a new or empty directory.
 
-        Periodically write an independent base. Zero disables periodic bases.
-        max_chain_bytes additionally limits delta bytes per chain. adaptive=True
-        selects compression by stream and shares identical training blocks.
-        level="adaptive" creates a v3 history requiring Replay 1.4 or newer.
-        A v2 history written by Replay 1.3 is continued in its own form.
-        The default "balanced" level preserves v1 compatibility. The separate
-        adaptive storage flag works with either format.
+        - names: model.named_parameters(). Without it the parameters are called p<group>.<index>.
+        - start_step: the number of the present state. It does not change the counters of the optimizer.
+        - checkpoint_interval: write a full state every so many steps. Zero writes only the first one.
+        - level: "balanced" writes version 1, which older releases read. "adaptive" is the most compact form and the one
+          for gpu_writer(). It writes version 3, which needs Replay 1.4 or newer.
+        - threads: for coding on the CPU. The default is one for each processor.
+        - training: a TrainingState, to continue after a crash with the same batches and random numbers.
+        - adaptive: store full states and training state more compactly. It works with every level.
+        - max_chain_bytes: also write a full state when the steps after the last one take more bytes than this.
         """
         if optimizer is None:
             raise ValueError("creating a history requires an optimizer")
@@ -148,8 +150,10 @@ class Replay:
     @classmethod
     def open(cls, path, optimizer=None, names=None, *, branch="main", level=None, threads=None, training=None,
              train_step=None):
-        """Reopen a branch, inheriting its format and applying the tip to an optional optimizer.
+        """Open a branch at its latest step. With an optimizer, load this state into it.
 
+        Without an optimizer the handle only reads, and PyTorch is not needed. Pass the same names and a matching
+        TrainingState as at creation. Leave out level to keep the recorded form.
         train_step is for a history with steps without gradient, see recompute().
         """
         if train_step is None:
@@ -162,7 +166,11 @@ class Replay:
 
     @classmethod
     def resume(cls, path, optimizer=None, names=None, *, branch="main", level=None, threads=None, training=None):
-        """Resume the latest verified finite state. Keep a damaged source branch intact."""
+        """Check every step of the branch, and continue from the latest usable one.
+
+        If the tip is damaged or not finite, this makes a new branch and leaves the old one as it is. The attribute
+        recovery holds the result, a Recovery. The arguments are those of open().
+        """
         return cls._load(path, optimizer, names, branch, level, threads, training, True)
 
     @classmethod
@@ -201,7 +209,11 @@ class Replay:
         return self
 
     def verify(self, branch=None):
-        """Return per-step integrity and finiteness diagnostics without changing the cursor."""
+        """Check every step of a branch without changing the cursor.
+
+        Return a list with one dict for each step: step, valid, and reason, which is None for a good step. A step with
+        NaN or infinity in its state is reported too.
+        """
         self._require_idle()
         return inspect_history(self, branch)
 
@@ -229,7 +241,7 @@ class Replay:
             save_annotation(db, node, prepare_metrics(merged, None), old.training, old.update_settings)
 
     def guard(self, **options):
-        """Monitor synchronous updates and restart from a good step on anomalies."""
+        """Return a TrainingGuard, which refuses bad updates and goes back to a good step. The options are listed there."""
         from ._guard import TrainingGuard
         return TrainingGuard(self, **options)
 
@@ -666,7 +678,12 @@ class Replay:
         return preview(self._store, self.name, check_number(step), self._threads, self._layout, lr)
 
     def diff(self, first, second, *, other_branch=None):
-        """Compare two recorded states without touching the live optimizer or cursor."""
+        """Compare two recorded states without touching the live optimizer or cursor.
+
+        Return a dict: parameters, changed (both count weights only), and tensors[name][part] with status, total, changed,
+        max_abs and mean_abs. The parts are w, m, v and step for Adam, w and buf for SGD. Bits are compared, not values.
+        other_branch: the branch of the second step.
+        """
         self._require_idle()
         with self._store.transaction() as db:
             branch = self.name if other_branch is None else other_branch

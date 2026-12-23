@@ -68,3 +68,7 @@ per parameter against 2.054 for zstd). Recovering a factor that multiplied bfloa
   Models of 100-500 thousand parameters. Notes that keeping every checkpoint grows linearly with model size.
 
 None of the three stores gradients of every layer and replays the optimizer from them.
+
+---
+
+Previous: [Earlier measurements](earlier-measurements.md) · [All pages](README.md) · Next: [Architecture](architecture.md)

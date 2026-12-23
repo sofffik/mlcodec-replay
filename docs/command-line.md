@@ -18,6 +18,8 @@ The package installs the command `mlcodec-replay`. Only `demo` needs PyTorch.
 
 ## Inspect, recover and export
 
+The examples use the history that `mlcodec-replay demo demo-history --output studio.html` writes.
+
 ```bash
 mlcodec-replay verify demo-history --branch main
 mlcodec-replay dashboard demo-history --output checked.html --verify --branch main
@@ -35,8 +37,7 @@ mlcodec-replay recover demo-history --branch main
 - `recover` selects the latest usable step and can **create a recovery branch**.
   Use the reported branch name when restarting your trainer.
 
-Only the `demo` command requires PyTorch. From Python you can inspect an
-existing run without binding a model.
+From Python you can inspect an existing run without a model.
 
 ```python
 from mlcodec_replay import Replay
@@ -65,3 +66,7 @@ parameter or 4 bytes per SGD parameter and sets `estimated=true`.
 Values below one mean that the history costs more space than those raw arrays.
 `shared_nodes` counts nodes referenced by multiple branches. `hardlink_bytes`
 counts duplicate object bytes avoided by hard links on the current filesystem.
+
+---
+
+Previous: [Dashboard](dashboard.md) · [All pages](README.md) · Next: [Training guard](guard.md)

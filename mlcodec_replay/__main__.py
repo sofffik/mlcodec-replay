@@ -27,7 +27,7 @@ def _parser():
     demo.set_defaults(verify=True)
     demo.add_argument("--advanced", action="store_true", help="inject a gradient failure and prune Bayesian trials")
     demo.add_argument("--level", choices=("balanced", "adaptive"), default="balanced",
-                      help="adaptive creates a history requiring Replay 1.3 or newer")
+                      help="adaptive creates a history requiring Replay 1.4 or newer")
     demo.add_argument("path", type=Path, help="new or empty history directory")
     dashboard = commands.add_parser("dashboard", help="export a standalone HTML dashboard")
     dashboard.add_argument("--verify", action="store_true", help="verify the recorded states before rendering")
