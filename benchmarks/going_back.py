@@ -87,7 +87,7 @@ def main(a):
     torch.cuda.empty_cache()
 
     # The kernel alone
-    kernel, launch = [], _reader.Reader.apply
+    kernel, launch = [], _reader.Slice.apply
 
     def timed(self, job):
         torch.cuda.synchronize()
@@ -111,9 +111,38 @@ def main(a):
             res(stage="restore", device=device, steps=target - 2, seconds=spent[target], all=took, extra_gb=extra / 1e9,
                 exact=live() == want[target])
         res(stage="one more step", device=device, seconds=(spent[full] - spent[short]) / (full - short))
-    _reader.Reader.apply = timed
+    room, total = _reader.free_chunks, sum(-(-p.numel() // _reader.CHUNK) for _, p in names)
+    for slices in (1, 2, 4, 8):                      # as if the card had room for a part of the state only
+        _reader.free_chunks, spent = lambda device: -(-total // slices), {}
+        for target in (short, full):
+            took = []
+            for _ in range(3):
+                torch.cuda.empty_cache()
+                torch.cuda.reset_peak_memory_stats()
+                before = torch.cuda.memory_allocated()
+                t = now()
+                run.restore(target, device="cuda")
+                torch.cuda.synchronize()
+                took.append(now() - t)
+                extra = torch.cuda.max_memory_allocated() - before
+            spent[target] = statistics.median(took)
+        res(stage="slices", slices=slices, seconds=spent[full], one_more_step=(spent[full] - spent[short]) / (full - short),
+            extra_gb=extra / 1e9, exact=live() == want[full])
+    _reader.free_chunks = room
+    torch.cuda.empty_cache()                         # another tensor takes the card, but for the given number of GB
+    for left in (0.75, 0.05) if not a.tiny else ():
+        other = torch.empty(torch.cuda.mem_get_info()[0] - int(left * 1e9), dtype=torch.uint8, device="cuda")
+        with warnings.catch_warnings(record=True) as seen:
+            warnings.simplefilter("always")
+            t = now()
+            run.restore(full, device="cuda")
+            torch.cuda.synchronize()
+        res(stage="full card", gb_left=left, seconds=now() - t, exact=live() == want[full], warnings=[str(w.message)[:200] for w in seen])
+        del other
+        torch.cuda.empty_cache()
+    _reader.Slice.apply = timed
     run.restore(full, device="cuda")
-    _reader.Reader.apply = launch
+    _reader.Slice.apply = launch
     res(stage="upload and kernel", ms=1000 * statistics.median(kernel), steps=len(kernel))
     t = now()
     report = run.verify()

@@ -168,7 +168,7 @@ Run exactly one optimizer update, commit it, and return its step number.  Refuse
 restore(step=None, *, device=None)
 ```
 
-Select a step (default tip), apply it if bound, and return its NumPy state.  device: "cuda" lets the GPU apply the recorded steps, "cpu" the CPU. The result is the same. The default is the GPU if the parameters of a bound optimizer are there. It needs video memory for a second copy of the state.
+Select a step (default tip), apply it if bound, and return its NumPy state.  device: "cuda" lets the GPU apply the recorded steps, "cpu" the CPU. The result is the same. The default is the GPU if the parameters of a bound optimizer are there. If the state does not fit into the free video memory, it goes through the GPU in slices.
 
 #### `recompute`
 

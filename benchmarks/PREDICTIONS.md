@@ -75,4 +75,14 @@ the state is cut into slices that fit. Each one goes through all steps and reads
 | P3 | Time of one more step with 4 slices, files in RAM | 1.1-1.5 times that of one slice; more only from headers read again |
 | P4 | One slice, compared with version 1.4.0 | no slower than the noise |
 
+Added on the same day, after 24 small steps on a laptop card (2, 4 and 8 slices exact, 26 % of the memory with 4) and before the third run on the T4:
+
+| # | Question | Expected |
+| --- | --- | --- |
+| P5 | T4, 24 steps back: 1, 2, 4 and 8 slices | 6, 6.5, 7, 8 s; the CPU needed 20.6 s |
+| P6 | T4 with 0.75 GB free | 4 or 5 slices, exact, no warning |
+| P7 | T4 with 0.05 GB free | the CPU does it, with a warning, exact |
+| P8 | Added time, two blocks of FP32 | 8-12 % |
+| P9 | Added time with clipping and with 4 added batches, bit writer of 1.4 | 4-7 % and 2-4 % |
+
 The outcome is in [Results](../docs/results.md#against-what-was-expected), the wrong expectations included.

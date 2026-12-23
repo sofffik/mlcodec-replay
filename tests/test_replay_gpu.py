@@ -471,13 +471,13 @@ def test_refuses_empty_parameters_and_unknown_devices(tmp_path):
 def test_a_wrong_gpu_does_not_count(tmp_path, monkeypatch):
     from mlcodec_replay._gpu import _reader
     model, opt, run, want = recorded(tmp_path, 5, checkpoint_interval=0)
-    check = _reader.Reader.check
+    confirm = _reader.Record.confirm
 
-    def wrong(self, job):
-        if job.position == 3:
-            raise _reader.Mismatch("x")
-        return check(self, job)
-    monkeypatch.setattr(_reader.Reader, "check", wrong)
+    def wrong(self, names):
+        if self.steps[0][0] == 4:
+            raise R.DecodeError("x")
+        return confirm(self, names)
+    monkeypatch.setattr(_reader.Record, "confirm", wrong)
     with pytest.warns(RuntimeWarning, match="CPU"):
         assert same(run.restore(5), want[5])
     with pytest.warns(RuntimeWarning, match="CPU"):
@@ -523,3 +523,92 @@ def test_steps_without_gradient(tmp_path):
         run.recompute(11, train_step=other)
     assert error.value.step == 8 and "out.weight/w" in error.value.tensors
     assert bits(model, opt) == want[6][0] and run.step == 6
+
+
+def test_cutting_covers_every_chunk_once():
+    from mlcodec_replay._gpu._reader import cut
+    for chunks in ([5], [0, 3, 0, 7, 1], [4, 4], [0], []):
+        for most in (1, 3, 4, 100):
+            slices = cut(chunks, most)
+            seen = [(i, c) for pieces in slices for i, a, end in pieces for c in range(a, end)]
+            assert seen == [(i, c) for i, count in enumerate(chunks) for c in range(count)]
+            sizes = [sum(end - a for _, a, end in pieces) for pieces in slices]
+            assert max(sizes) <= most and len(slices) == max(1, -(-sum(chunks) // most))
+
+
+@pytest.fixture
+def small_card(monkeypatch):
+    """A card with room for some chunks only. Counts the slices, and refuses larger ones like a real card."""
+    from mlcodec_replay._gpu import _reader
+    push, real, card = _reader.Slice.push, _reader.free_chunks, dict(room=None, honest=True, slices=0, refused=0)
+
+    def limited(self):
+        if card["room"] and self.chunks > card["room"]:
+            card["refused"] += 1
+            raise torch.cuda.OutOfMemoryError("a test")
+        card["slices"] += 1
+        push(self)
+    monkeypatch.setattr(_reader.Slice, "push", limited)
+    monkeypatch.setattr(_reader, "free_chunks", lambda device: card["room"] if card["honest"] else real(device))
+    monkeypatch.setattr(_reader, "SMALLEST", 1)
+    return card
+
+
+@pytest.mark.parametrize("mode", ["bf16", "clip", "accum", "fp32"])
+def test_slices_give_the_same_states_and_reports(tmp_path, mode, small_card):
+    """Slices that hold several parameters, and parameters cut into several slices. Step 4 has corrections: the CPU applies it."""
+    model, opt, run = setup(tmp_path, checkpoint_interval=0)
+    want = {}
+
+    def nudge():
+        with torch.no_grad():
+            model.b.weight.copy_(torch.nextafter(model.b.weight, torch.ones_like(model.b.weight)))
+    for steps in (1, 2, 3), (4,), (5, 6, 7, 8):
+        with contextlib.nullcontext(run) if 4 in steps else run.gpu_writer() as writer:
+            for step in steps:
+                backward(model, opt, step, mode)
+                writer.record(after_step=nudge if step == 4 else None)
+                want[step] = bits(model, opt)
+    total = sum(-(-p.numel() // _gpu.CHUNK) for p in model.parameters())
+    path = sorted(run._store.objects.glob("*.mlrs"))[5]
+    good = path.read_bytes()
+    corrected = [set(c for t in R.step_info(f)["tensors"] for c in t["codecs"].values()) - {"stream", "replayed", "predicted"}
+                 for f in sorted(run._store.objects.glob("*.mlrs"))]
+    assert len(corrected) == 8 and corrected[3], corrected
+    for room in (total // 2 + 1, total // 7, 23):
+        small_card.update(room=room, slices=0)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            for step in (3, 8):
+                assert same(run.restore(step), want[step]), (room, step)
+            assert small_card["slices"] >= 3 * -(-total // room) and not small_card["refused"]
+            assert all(x["valid"] for x in run.verify())
+    small_card["room"] = total // 3
+    cuda = run._store.device
+    for at in (len(good) // 4, len(good) // 2, len(good) - 9, 30):
+        path.write_bytes(good[:at] + bytes([good[at] ^ 4]) + good[at + 1:])
+        errors, reports = [], []
+        for device in (None, cuda):
+            run._store.device = device
+            with warnings.catch_warnings():
+                warnings.simplefilter("error")
+                with pytest.raises(R.DecodeError) as error:
+                    run.restore(8)
+                errors.append(str(error.value))
+                reports.append(run.verify())
+        assert errors[0] == errors[1] and reports[0] == reports[1]
+
+
+def test_a_full_card_makes_the_slices_smaller(tmp_path, small_card):
+    """The free memory is only an estimate. A refused slice is halved; the CPU is the last resort."""
+    model, opt, run, want = recorded(tmp_path, 6, checkpoint_interval=0)
+    small_card.update(honest=False, room=40)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert same(run.restore(6), want[6])
+        assert small_card["refused"] > 2 and small_card["slices"] > 10
+        assert all(x["valid"] for x in run.verify())
+    small_card["room"] = 0.5
+    with pytest.warns(RuntimeWarning, match="OutOfMemoryError.*CPU"):
+        assert same(run.restore(6), want[6])
+    assert bits(model, opt) == want[6]
