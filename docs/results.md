@@ -134,8 +134,8 @@ kernels and more settings.
 recorded BF16 block of the second run took 2.1-4.8 % longer, against the one before it 7.2-7.5 %. Recording was slower than both neighbours in every block of the second and third run with
 gradients, so it does cost time, but the last digits of these numbers mean nothing.
 
-**A T4 has no BF16 cores.** Its plain BF16 step takes 1.3-1.5 s, longer than an FP32 step with 1.0 s. A card with BF16 cores trains several times faster, and
-recording does not become faster at the same rate. So look at the milliseconds, not at the percentage.
+**A T4 has no BF16 cores.** Its plain BF16 step takes 1.3-1.5 s, longer than an FP32 step with 1.0 s. A card with BF16 cores should train several times faster, and
+recording will probably not become faster at the same rate. This has not been measured yet. So look at the milliseconds, not at the percentage.
 
 Extra video memory was 2.6 MB. Time of the
 parts on the GPU:
