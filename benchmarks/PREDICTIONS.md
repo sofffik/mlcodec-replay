@@ -85,4 +85,16 @@ Added on the same day, after 24 small steps on a laptop card (2, 4 and 8 slices 
 | P8 | Added time, two blocks of FP32 | 8-12 % |
 | P9 | Added time with clipping and with 4 added batches, bit writer of 1.4 | 4-7 % and 2-4 % |
 
+## A card with BF16 cores (written 2026-12-23, before the first run on an L4)
+
+A review pointed out that a T4 has no BF16 cores: its BF16 steps are slower than its FP32 steps, so the added time in percent looks small. The cost in
+milliseconds depends mostly on the memory of the card, and that of an L4 is not faster.
+
+| # | Question | Expected |
+| --- | --- | --- |
+| L1 | A plain BF16 step on the L4 | 250-400 ms, on the T4 it was 1.3-1.5 s |
+| L2 | Added by recording, BF16, three blocks | 40-80 ms, so 12-25 %: more than the goal of 10 % |
+| L3 | Added by recording, FP32, three blocks | 50-100 ms, 10-20 % |
+| L4 | Gradients against zstd-19 on byte planes instead of zstd-1 | Replay still smaller: BF16 by 7-10 %, FP32 by 2-4 % |
+
 The outcome is in [Results](../docs/results.md#against-what-was-expected), the wrong expectations included.

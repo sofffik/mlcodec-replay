@@ -190,7 +190,7 @@ def others(a):
         with np.load(Path(a.data) / (variant + ".npz")) as z:
             g = np.concatenate([z[name].reshape(-1) for name in z.files])
         planes = g.view(np.uint8).reshape(-1, 4)
-        for level in (1, 3):
+        for level in map(int, a.levels.split(",")):
             c = zstandard.ZstdCompressor(level=level, threads=-1)
             t = now()
             size = sum(len(c.compress(np.ascontiguousarray(planes[:, i]))) for i in (3, 2, 1, 0))
@@ -214,6 +214,7 @@ if __name__ == "__main__":
     p.add_argument("--data")
     p.add_argument("--package", default=str(Path(__file__).resolve().parents[1]))
     p.add_argument("--kinds", default="bf16,clip,accum4,fp32")
+    p.add_argument("--levels", default="1,3", help="of zstd, for the stage others")
     p.add_argument("--warm", type=int, default=20)
     p.add_argument("--batch", type=int, default=8)
     p.add_argument("--tiny", action="store_true")

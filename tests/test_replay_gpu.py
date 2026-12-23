@@ -413,7 +413,8 @@ def test_a_writer_that_stays_slow_says_why(tmp_path):
 def test_documented_examples(tmp_path, monkeypatch):
     """Both examples of docs/recording.md that need a GPU train like the usual loop, and can go back."""
     page = (Path(__file__).resolve().parents[1] / "docs" / "recording.md").read_text(encoding="utf-8")
-    examples = re.findall(r"^```python\n(.*?)^```", page, re.S | re.M)[:2]
+    examples = [x for x in re.findall(r"^```python\n(.*?)^```", page, re.S | re.M) if "batches" in x and "gpu_writer" in x]
+    assert len(examples) == 2
     data = [torch.randn(16, 40, generator=torch.Generator().manual_seed(i)).cuda() for i in range(40)]
 
     def new():
