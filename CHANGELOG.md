@@ -19,6 +19,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 - `verify()` on the GPU did not read the checksums of single arrays in steps that the CPU wrote, and reported a damaged one as valid. The state
   itself was compared and right.
+- With PyTorch before 2.5, `restore(device="cuda")` always fell back to the CPU, with a warning. Read from the sources of PyTorch, not run there.
 - The documentation gave the added time of recording only in percent of a slow BF16 step on a T4, and promised too much for the checksums.
 - The help of `mlcodec-replay demo --level` named the wrong version.
 
