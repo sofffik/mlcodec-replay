@@ -63,8 +63,9 @@ A step recorded with `gradient=False` has a file with the checksums of all array
 
 All streams carry checksums. A sample can guide the choice of reference.
 On the CPU path Replay compares every word before replacing a state stream with a checksum. `gpu_writer()` compares 64-bit
-checksums of each array instead: a difference in one value is always found, a larger accidental one is missed with a
-probability of about 2^-32. The checksums find damage and mistakes. They are no protection from forgery.
+checksums of each array instead: a difference in one value is always found, a larger random one is missed with a
+probability of about 2^-32. One kind of damage is always missed: each place in an array has one partner far away with the same weight in the sum, and if exactly these two
+values change places, the sum stays the same. The checksums find damage and mistakes. They are no protection from forgery.
 A gradient uses BF16 storage only when every FP32 value has zero low 16 bits, or is
 exactly a BF16 value times one common factor. The factor is found from the values and checked on all of them. No values are rounded or pruned. The PyTorch adapter
 still requires dense FP32 tensors, including gradients. For an embedding

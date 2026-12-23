@@ -26,7 +26,9 @@ typedef unsigned short u16;
 typedef unsigned long long u64;
 
 /* Checksum of an array of words: the sum of x[i] * key(i) mod 2^64, so parts add up in any order. A change of one word is
- * always found, any other damage with probability about 1 - 2^-32. Not a protection from forgery. */
+ * always found, random other damage with probability about 1 - 2^-32. Never found: an exchange of the words at two places with
+ * the same key. Below 2^32 every place has exactly one such partner, because of the | 1. A new format version should use
+ * 2 * mix(i) + 1 instead. Not a protection from forgery. */
 HD u32 key(u64 i) {
     u32 k = (u32)i ^ (u32)(i >> 32) * 0x9e3779b1u;
     k = (k ^ k >> 16) * 0x85ebca6bu;

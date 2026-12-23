@@ -57,9 +57,12 @@ for _ in range(5):
     model(torch.randn(16, 8)).square().mean().backward()
     run.record()                 # in place of opt.step()
 
-run.restore(3)                   # the model and the optimizer are as they were after step 3
+run.restore(3)                   # parameters and optimizer state are as they were after step 3
 run.branch(name="other")         # go on from here without losing the first run
 ```
+
+Buffers such as BatchNorm statistics, random generators and the scheduler come back too if you record with a
+[`TrainingState`](docs/resuming.md).
 
 With `AdamW(..., fused=True)` on a CUDA device, record from the GPU:
 
