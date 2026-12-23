@@ -5,6 +5,7 @@
 """
 import ast
 from pathlib import Path
+import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -37,6 +38,8 @@ SECTIONS = [
      [("distributed", "DistributedReplay"), ("distributed", "DistributedReplayError")]),
 ]
 
+CONSTRUCTED = ("TrainingState", "TrainingGuard", "TorchStepRecorder")      # classes whose arguments the page must show
+
 
 def signature(f, method):
     args = ast.unparse(f.args)
@@ -45,8 +48,11 @@ def signature(f, method):
     return "(%s)" % args
 
 
-def text(node):
-    return " ".join(line.strip() for line in (ast.get_docstring(node) or "").split("\n")).strip()
+def text(node, join="\n\n"):
+    """The docstring with one line for each paragraph and for each item that begins with a dash."""
+    paragraphs = re.split(r"\n\s*\n|\n(?=- )", (ast.get_docstring(node) or "").strip().replace("<", "&lt;"))
+    lines = [" ".join(line.strip() for line in x.split("\n")) for x in paragraphs]
+    return re.sub(r"(?m)^(- .*)\n\n(?=- )", r"\1\n", join.join(lines))
 
 
 def describe(node, path):
@@ -54,6 +60,9 @@ def describe(node, path):
     if isinstance(node, ast.FunctionDef):
         return ["### `%s`" % node.name, "```python\n%s%s\n```" % (node.name, signature(node, False)), text(node) + " " + where]
     out = ["### `%s`" % node.name, text(node) + " " + where]
+    if node.name in CONSTRUCTED:
+        init = next(f for f in node.body if getattr(f, "name", None) == "__init__")
+        out.insert(1, "```python\n%s%s\n```" % (node.name, signature(init, True)))
     fields = [ast.unparse(x) for x in node.body if isinstance(x, ast.AnnAssign)]
     if fields:
         out.append("Fields: " + ", ".join("`%s`" % x for x in fields) + ".")
@@ -63,19 +72,36 @@ def describe(node, path):
             continue
         kinds = [ast.unparse(d) for d in f.decorator_list]
         if "property" in kinds:
-            properties.append("| `%s` | %s |" % (f.name, text(f)))
+            properties.append("| `%s` | %s |" % (f.name, text(f, " ")))
         else:
             name = "%s.%s" % (node.name, f.name) if "classmethod" in kinds else f.name
             out.append("#### `%s`" % name)
             out.append("```python\n%s%s\n```" % (name, signature(f, True)))
             out.append(text(f))
     if properties:
-        out.insert(2, "| Property | Meaning |\n| --- | --- |\n" + "\n".join(properties))
+        out.insert(2 + (node.name in CONSTRUCTED), "| Property | Meaning |\n| --- | --- |\n" + "\n".join(properties))
     return out
 
 
+def contents(lines):
+    """A table of the sections with links. A repeated heading gets a number in its anchor, as on GitHub."""
+    rows, seen = [], {}
+    for line in lines:
+        mark, _, title = line.partition(" ")
+        if mark not in ("##", "###", "####"):
+            continue
+        slug = re.sub(r"[^\w\- ]", "", title.lower()).replace(" ", "-")
+        seen[slug] = seen.get(slug, -1) + 1
+        link = "[%s](#%s%s)" % (title, slug, "-%d" % seen[slug] if seen[slug] else "")
+        if mark == "##":
+            rows.append((link, []))
+        elif mark == "###" or rows[-1][1][:1] == ["[`Replay`](#replay)"]:
+            rows[-1][1].append(link)
+    return "| Section | Names |\n| --- | --- |\n" + "\n".join("| %s | %s |" % (a, ", ".join(b)) for a, b in rows)
+
+
 def page():
-    out = [HEAD.strip()]
+    out = []
     missing = []
     for title, intro, entries in SECTIONS:
         out += ["## " + title] + [intro] * bool(intro)
@@ -88,7 +114,7 @@ def page():
             out += describe(node, path)
     if missing:
         raise SystemExit("no docstring: " + ", ".join(missing))
-    return "\n\n".join(x.strip() for x in out) + "\n"
+    return "\n\n".join(x.strip() for x in [HEAD, contents(out), *out]) + "\n"
 
 
 if __name__ == "__main__":
