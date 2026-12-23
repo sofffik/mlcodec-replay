@@ -111,7 +111,7 @@ Bytes per parameter for the gradients alone:
 | Smaller than zstd-1 by | 10.8 % | 55.2 % | 7.3 % | 4.6 % |
 | Smaller than the best other method by | 10.8 % | 28.8 % | 7.3 % | 4.6 % |
 
-pcodec finds the clipping factor too, which zstd cannot. It took 5-13 s per step on the CPU. Only the bias vectors and the weights of the
+Stronger and slower levels of zstd, such as 19, have not been measured, so the advantage over zstd in general may be smaller. pcodec finds the clipping factor too, which zstd cannot. It took 5-13 s per step on the CPU. Only the bias vectors and the weights of the
 normalization layers, a tiny part of the model, are still smaller with zstd.
 
 Added time of `gpu_writer()`, against plain training in the same process. Each number is a block of 10 steps. The second run

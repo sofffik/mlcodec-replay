@@ -634,3 +634,28 @@ def test_verify_reads_the_checksums_of_steps_from_the_cpu(tmp_path):
             run._store.device = device
             reports.append(run.verify())
         assert reports[0] == reports[1] and [x["step"] for x in reports[0] if not x["valid"]] == [3, 4, 5]
+
+
+def test_a_cut_matrix_with_common_vectors(tmp_path, small_card):
+    """Gradients that are coded against a product of two small matrices, in a parameter that is cut into many slices."""
+    from mlcodec_replay._stream import HEAD
+    gen = torch.Generator("cuda").manual_seed(1)
+    ps = [torch.nn.Parameter(torch.randn(700, 384, generator=gen, device="cuda")), torch.nn.Parameter(torch.randn(77, generator=gen, device="cuda"))]
+    opt = torch.optim.AdamW(ps, lr=1e-3, fused=True)
+    run, want = R.Replay.create(tmp_path / "run", opt, level="adaptive", checkpoint_interval=0), None
+    with run.gpu_writer() as writer:
+        for _ in range(8):
+            g = torch.randn(700, 2, generator=gen, device="cuda") @ torch.randn(2, 384, generator=gen, device="cuda")
+            ps[0].grad = (g + 0.02 * torch.randn(g.shape, generator=gen, device="cuda")).bfloat16().float()
+            ps[1].grad = torch.randn(77, generator=gen, device="cuda")
+            writer.record()
+    want = [p.detach().cpu().numpy().tobytes() for p in ps]
+    data = sorted(run._store.objects.glob("*.mlrs"))[-1].read_bytes()
+    start = 20 + struct.unpack_from("<I", data, 8)[0]
+    info = R.step_info(data)["tensors"][0]
+    assert HEAD.unpack_from(data, start + info["parts"]["g"][0])[1] > 0      # the number of common vectors
+    for room in (10**6, 300, 41, 7):
+        small_card.update(room=room, slices=0)
+        state = run.restore(8, device="cuda")
+        assert [state[name]["w"].tobytes() for name in ("p0.0", "p0.1")] == want and not small_card["refused"]
+    assert small_card["slices"] == -(-264 // 7)            # 263 chunks of the matrix and one of the vector

@@ -97,4 +97,6 @@ milliseconds depends mostly on the memory of the card, and that of an L4 is not 
 | L3 | Added by recording, FP32, three blocks | 50-100 ms, 10-20 % |
 | L4 | Gradients against zstd-19 on byte planes instead of zstd-1 | Replay still smaller: BF16 by 7-10 %, FP32 by 2-4 % |
 
-The outcome is in [Results](../docs/results.md#against-what-was-expected), the wrong expectations included.
+Not run yet: Colab gave no L4 on 2026-12-23. These four stay open.
+
+The outcome of the others is in [Results](../docs/results.md#against-what-was-expected), the wrong expectations included.

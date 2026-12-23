@@ -1,0 +1,11 @@
+Tests of mlcodec-replay 1.4.1 on Windows 11, 2026-12-23
+
+Laptop with an Intel Core i5-12450HX and an RTX 4050 Laptop GPU (6 GB, driver 581.86).
+Python 3.12.10, PyTorch 2.5.1+cu121, NumPy 2.5.0. Native libraries built with Zig 0.16.0.
+This is a summary written by hand from the output of pytest.
+
+tests/test_replay_gpu.py, on the GPU                       31 passed
+the same, all slices forced to 60 chunks                   25 passed (the 6 tests that set the size themselves left out)
+the other tests of the package, on the CPU                258 passed, 132 subtests passed
+tests/test_docs.py, the examples of the documentation      42 passed
+tests/test_docs.py, the rest, and test_replay_gpu_logic.py 53 passed

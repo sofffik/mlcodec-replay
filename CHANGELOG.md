@@ -17,6 +17,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Fixed
 
+- `verify()` on the GPU did not read the checksums of single arrays in steps that the CPU wrote, and reported a damaged one as valid. The state
+  itself was compared and right.
+- The documentation gave the added time of recording only in percent of a slow BF16 step on a T4, and promised too much for the checksums.
 - The help of `mlcodec-replay demo --level` named the wrong version.
 
 ## [1.4.0] - 2026-12-22
