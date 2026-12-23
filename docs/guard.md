@@ -1,4 +1,4 @@
-# Automatic recovery during training
+# Training guard
 
 Use a guard when one bad update can waste a long training run. Call
 `guard.record()` after backward, in place of both `optimizer.step()` and
@@ -127,3 +127,7 @@ requests, data-loader prefetch or writes made by callbacks. User callback
 exceptions, stale writers, damaged history and storage errors propagate to
 the caller. The guard does not coordinate asynchronous or distributed
 writers. Use it with an exclusive synchronous trainer.
+
+---
+
+Previous: [Command line](command-line.md) · [All pages](README.md) · Next: [Settings search](search.md)

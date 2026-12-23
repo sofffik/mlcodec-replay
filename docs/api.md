@@ -713,3 +713,7 @@ Commit one synchronized update and check exact replica agreement.
 ### `DistributedReplayError`
 
 All participants must resume before recording any further steps. [source](../mlcodec_replay/distributed.py)
+
+---
+
+Previous: [Troubleshooting](troubleshooting.md) · [All pages](README.md) · Next: [Compatibility](compatibility.md)

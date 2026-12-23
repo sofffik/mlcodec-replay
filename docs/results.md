@@ -62,7 +62,7 @@ checkpoints came from replaying the optimizer, not from the coder. Section 5 has
 
 ### Published systems
 
-Numbers published by the authors are in [Prior art](related-work.md); none of them was measured here.
+Numbers published by the authors are in [Related work](related-work.md); none of them was measured here.
 
 - **LowDiff** (code read, not run). It keeps the largest 1 % of each gradient and trains with that reduced gradient. Its code
   stores a 4-byte value and an 8-byte index for each, so about 0.12 bytes per parameter for each worker: about 8 times
@@ -207,3 +207,7 @@ as fast and slow the training less. Rarer snapshots take less space but return m
 Without a GPU for the return, that point is at one every 56 steps.
 
 Snapshots need the data, the code, the same type of GPU and repeatable kernels. Replay needs none of them, see section 6.
+
+---
+
+Previous: [Step files](step-files.md) · [All pages](README.md) · Next: [Earlier measurements](earlier-measurements.md)

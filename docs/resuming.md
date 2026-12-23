@@ -1,4 +1,4 @@
-# Resuming after an interruption
+# Resuming
 
 Create the history with `training=TrainingState(...)` to capture the state
 that determines the **next** batch and forward pass. Rebuild the same model,
@@ -84,3 +84,7 @@ error can therefore coexist with a usable tip.
   process supervisor must relaunch a stopped trainer. A high validation loss
   alone does not trigger recovery in `resume`. Use [a training guard](guard.md)
   for automatic retry policies during training or `rollback()` for a manual decision.
+
+---
+
+Previous: [Restoring, comparing and branching](restoring.md) · [All pages](README.md) · Next: [Dashboard](dashboard.md)

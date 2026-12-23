@@ -70,7 +70,7 @@ exactly a BF16 value times one common factor. The factor is found from the value
 still requires dense FP32 tensors, including gradients. For an embedding
 layer use the default `sparse=False` even if most rows have zero gradient.
 
-Inspect the file for a single delta with the standalone package.
+Inspect the file of a single step.
 
 ```python
 from pathlib import Path
@@ -208,16 +208,9 @@ committed optimizer and any bound training context on the training thread.
   temporary codec buffers. Start with one or two slots for large models.
   Keep synchronous `run.record()` when each return must confirm a commit.
 
-## Recording options from 1.2
+[Measurements of 1.2](../checks/README.md#recording-performance-in-12) compare the times, disk usage and crash recovery of single and grouped commits on
+the CPU.
 
-The balanced profile reduces CPU work on large FP32 corrections at a small
-potential cost in storage. Keep `level=1` on creation and reopen to use the
-1.1 policy on v1 histories.
+---
 
-The optional [background group writer](storage.md#background-groups)
-combines several updates in one SQLite commit. Set `commit_every` only
-when you can replay uncommitted batches. Synchronous `record()` and
-per-step background publication remain available.
-
-See [the 1.2 recording measurements and tradeoffs](../checks/README.md#recording-performance-in-12)
-for side-by-side CPU timings, disk usage and crash recovery.
+Previous: [Compatibility](compatibility.md) · [All pages](README.md) · Next: [Retention](retention.md)

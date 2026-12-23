@@ -42,6 +42,32 @@ def test_every_page_is_in_the_index():
     assert [p.name for p in (ROOT / "docs").glob("*.md") if p.name != "README.md" and "(%s)" % p.name not in index] == []
 
 
+def footers():
+    """The last line of every page, from the order of the pages in docs/README.md."""
+    index = (ROOT / "docs" / "README.md").read_text(encoding="utf-8")
+    pages = re.findall(r"^\| \[([^\]]+)\]\(([\w-]+\.md)\) \|", index, re.M)
+    for i, (_, name) in enumerate(pages):
+        links = ["Previous: [%s](%s)" % pages[i - 1]] * (i > 0) + ["[All pages](README.md)"]
+        links += ["Next: [%s](%s)" % x for x in pages[i + 1:i + 2]]
+        yield name, " · ".join(links)
+
+
+def test_pages_lead_to_the_next_page():
+    for name, footer in footers():
+        assert (ROOT / "docs" / name).read_text(encoding="utf-8").endswith("\n\n---\n\n%s\n" % footer), "docs/%s must end with: %s" % (name, footer)
+
+
+def test_quoted_messages_are_in_the_source():
+    """docs/troubleshooting.md quotes messages. The sign … stands for a value."""
+    files = [ROOT / "build_lib.py", *(ROOT / "mlcodec_replay").rglob("*.py")]
+    source = "\n".join(n.value for f in files for n in ast.walk(ast.parse(f.read_text(encoding="utf-8")))
+                       if isinstance(n, ast.Constant) and isinstance(n.value, str))
+    page = (ROOT / "docs" / "troubleshooting.md").read_text(encoding="utf-8")
+    quotes = re.findall(r"^(?:###.*?|\| )`([^`]+)`", page, re.M)
+    assert len(quotes) > 30
+    assert [q for q in quotes for part in q.split("…") if part.strip(" .:") and part.strip() not in source] == []
+
+
 def test_api_page_is_current():
     assert subprocess.run([sys.executable, str(ROOT / "tools" / "api_docs.py"), "--check"]).returncode == 0, "run tools/api_docs.py"
 
@@ -54,7 +80,7 @@ def test_examples_are_python(page):
 
 
 # Blocks that run one after another in a new directory.
-RUN = {"README.md": [0], "docs/getting-started.md": [0, 1, 2], "docs/restoring.md": [0, 1], "docs/search.md": [1],
+RUN = {"README.md": [0], "docs/getting-started.md": [0, 1, 2], "docs/recording.md": [0], "docs/restoring.md": [0, 1], "docs/search.md": [1],
        "docs/resuming.md": [0], "docs/guard.md": [0, 1], "docs/step-files.md": [0, 1]}
 
 

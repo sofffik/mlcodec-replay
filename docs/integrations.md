@@ -1,4 +1,4 @@
-# Replay integrations
+# Integrations
 
 The adapters import each framework only when requested. Install the framework
 you use in the same Python environment as Replay. The core package has no
@@ -125,3 +125,7 @@ notebook must support scripted HTML output. The report includes metric
 values and branch names. If your viewer blocks scripts, export the same
 report with `run.dashboard("inspection.html", verify=True)` and open the
 new file in a browser.
+
+---
+
+Previous: [Settings search](search.md) · [All pages](README.md) · Next: [Distributed training](distributed.md)

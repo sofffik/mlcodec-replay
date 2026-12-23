@@ -1,6 +1,6 @@
-# Step files without a history
+# Step files
 
-These functions read and write single step files. Most users need [a history](recording.md) instead, because it keeps the order of the
+These functions read and write single step files without a history. Most users need [a history](recording.md) instead, because it keeps the order of the
 steps, the settings and the training state.
 
 ## Record and restore
@@ -100,3 +100,7 @@ use `buf`. Recorder outputs are flat NumPy arrays. An optional Adam `step` is a
 one-element float32 or float64 array. Gradient storage uses BF16 when the
 low 16 bits of every FP32 gradient value are zero. The adaptive level also does so when every value is a BF16 value times one
 common factor, as after clipping.
+
+---
+
+Previous: [Retention](retention.md) · [All pages](README.md) · Next: [Results](results.md)

@@ -114,3 +114,7 @@ for rate in (0.0001, 0.001, 0.003):
   optimizer settings and the selected step alone. To train beyond a changed
   update, branch at the preceding step and recompute gradients on that branch.
   The original future gradients belong to the original trajectory.
+
+---
+
+Previous: [Recording](recording.md) · [All pages](README.md) · Next: [Resuming](resuming.md)

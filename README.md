@@ -40,7 +40,7 @@ The build needs a C compiler: Clang or GCC. On 64-bit Windows a ready package ne
 python -m pip install https://github.com/sofffik/mlcodec-replay/releases/download/v1.4.0/mlcodec_replay-1.4.0-py3-none-win_amd64.whl
 ```
 
-x86-64 processors need FMA. To read histories without PyTorch, use `python -m pip install .`
+x86-64 processors need FMA. [Compatibility](docs/compatibility.md) lists what was tested. To read histories without PyTorch, use `python -m pip install .`
 
 ## Quick start
 
@@ -113,14 +113,15 @@ full state, about 3 s here, and then needs 0.13 s for each step. Training a step
 
 | | |
 | --- | --- |
-| **Start** | [Getting started](docs/getting-started.md) · [Recording](docs/recording.md) · [Restoring and branching](docs/restoring.md) · [Resuming](docs/resuming.md) |
+| **Start** | [Getting started](docs/getting-started.md) · [Concepts](docs/concepts.md) · [Recording](docs/recording.md) · [Restoring and branching](docs/restoring.md) · [Resuming](docs/resuming.md) |
 | **Tools** | [Dashboard](docs/dashboard.md) · [Command line](docs/command-line.md) · [Training guard](docs/guard.md) · [Settings search](docs/search.md) · [Integrations](docs/integrations.md) |
-| **Reference** | [API](docs/api.md) · [Storage](docs/storage.md) · [Step files](docs/step-files.md) |
-| **Background** | [Results](docs/results.md) · [Related work](docs/related-work.md) |
+| **Help** | [Troubleshooting](docs/troubleshooting.md) · [Compatibility](docs/compatibility.md) |
+| **Reference** | [API](docs/api.md) · [Storage](docs/storage.md) · [Retention](docs/retention.md) · [Step files](docs/step-files.md) |
+| **Background** | [Results](docs/results.md) · [Related work](docs/related-work.md) · [Architecture](docs/architecture.md) |
 
 ## Contributing and security
 
-Bug reports are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md). For histories from people you do not trust, read
+Bug reports are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md) and the [code of conduct](CODE_OF_CONDUCT.md). For histories from people you do not trust, read
 [SECURITY.md](SECURITY.md) first.
 
 ## Citation

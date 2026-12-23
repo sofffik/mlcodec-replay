@@ -1,4 +1,4 @@
-# Coordinated history for CPU DistributedDataParallel
+# Distributed training
 
 Use `DistributedReplay` when every worker owns the same complete FP32 model
 and optimizer. PyTorch DDP synchronizes gradients during backward. Replay
@@ -8,7 +8,7 @@ positions, buffers and random streams can differ.
 
 ## Run a two-worker example
 
-Install the standalone package and a CPU build of PyTorch with Gloo.
+[Install Replay](getting-started.md#install) and a build of PyTorch with Gloo.
 Save the following as `train_ddp.py`.
 
 ```python
@@ -116,7 +116,7 @@ FileStore transport is confined to the tests.
 
 ## Check the installed package
 
-From the repository root with the standalone package installed, run
+From the repository root, with the package installed, run
 
 ```bash
 python tests/test_replay_distributed.py --installed -v TestDistributed.test_gloo_ddp
@@ -130,3 +130,7 @@ learning rates and a missing history object. A missing Gloo backend or
 denied access to network interfaces fails this explicit check. To exercise
 the same scenarios with the test-only FileStore transport, substitute
 `TestDistributed.test_file_store_ddp` on a Gloo-capable build.
+
+---
+
+Previous: [Integrations](integrations.md) · [All pages](README.md) · Next: [Troubleshooting](troubleshooting.md)

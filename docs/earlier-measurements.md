@@ -39,3 +39,7 @@ These synthetic two-layer runs exclude the history index, additional training
 state and periodic checkpoints. Earlier A100 and T4 measurements used sampled
 optimizer states. Measure storage for the entire history directory and
 end-to-end training throughput on your own workload.
+
+---
+
+Previous: [Results](results.md) · [All pages](README.md) · Next: [Related work](related-work.md)

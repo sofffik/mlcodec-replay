@@ -17,6 +17,10 @@ HEAD = """# API reference
 Import the names below from `mlcodec_replay`, except where a section names another module. A `*` in a signature means that the
 arguments after it are given by name.
 """
+FOOT = """---
+
+Previous: [Troubleshooting](troubleshooting.md) · [All pages](README.md) · Next: [Compatibility](compatibility.md)
+"""
 # title, introduction, [(module, name or names of methods)]
 SECTIONS = [
     ("Histories", "", [("_history", "Replay")]),
@@ -114,7 +118,7 @@ def page():
             out += describe(node, path)
     if missing:
         raise SystemExit("no docstring: " + ", ".join(missing))
-    return "\n\n".join(x.strip() for x in [HEAD, contents(out), *out]) + "\n"
+    return "\n\n".join(x.strip() for x in [HEAD, contents(out), *out, FOOT]) + "\n"
 
 
 if __name__ == "__main__":
