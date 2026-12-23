@@ -1,0 +1,99 @@
+DONEFLAG True
+Tesla T4, 580.82.07, 15360 MiB
+8
+Python 3.13.18
+gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+Model name:                              Intel(R) Xeon(R) CPU @ 2.00GHz
+Mem:              50           1          46           0           3          49
+overlay         236G   87M  236G   1% /
+shm              25G     0   25G   0% /dev/shm
+build 0
+pip 0
+all tests, CPU and GPU: 1
+    def test_documented_examples(tmp_path, monkeypatch):
+        """Both examples of docs/recording.md that need a GPU train like the usual loop, and can go back."""
+        page = (Path(__file__).resolve().parents[1] / "docs" / "recording.md").read_text(encoding="utf-8")
+        examples = re.findall(r"^```python\n(.*?)^```", page, re.S | re.M)[:2]
+        data = [torch.randn(16, 40, generator=torch.Generator().manual_seed(i)).cuda() for i in range(40)]
+    
+        def new():
+            torch.manual_seed(0)
+            model = torch.nn.Sequential(torch.nn.Linear(40, 300), torch.nn.ReLU(), torch.nn.Linear(300, 40)).cuda()
+            return model, torch.optim.AdamW(model.parameters(), fused=True)
+        want = []
+        model, opt = new()
+        for x in data:
+            opt.zero_grad()
+            (model(x) - x).square().mean().backward()
+            opt.step()
+            want.append(bits(model, opt))
+        for i, code in enumerate(examples):
+            (tmp_path / str(i)).mkdir()
+            monkeypatch.chdir(tmp_path / str(i))
+            model, opt = new()
+            names = dict(model=model, opt=opt, batches=data, loss=lambda x: (model(x) - x).square().mean(), Replay=R.Replay,
+                         TrainingState=R.TrainingState)
+            exec(code, names)
+            if i == 0:
+>               assert bits(model, opt) == want[-1]
+E               assert {'0.weight': ...x00\x00\x00'}} == {'0.weight': ...'\x00\x00 B'}}
+E                 
+E                 Differing items:
+E                 {'2.weight': {'w': b'\xdaZd=G\x1aQ=\x07\x90V\xbdl\x11\xa5\xbb\x0chN\xbc-\x90l\xbc\x81\x15U\xbdk;l=\x8e}?=Wm&\xbd\xa4\x...\x82)=\xb7-\x85\xbc\xe3SW=?\x1c\x8c\xbc\x9d@\xc0<\x15\xab/\xbbIh\xbd<\xddG>=\t\xdaA\xbd', 'step': b'\x00\x00\x00\x00'}} != {'2.weight': {'w': b'\rVL= \x16\\=.e\x92\xbdE\x01&<W\x80\x8e\xbcx\xe8\xaf\xbc\xd6\xe1\x12\xbd"\xb0q=\xa6\xb9I=v3C\xbd\...b55}\x8395%\xd3\x815\x9bz\xac5\x91\xb5\x035\x95P\xa65\x9b\x84/5g<\x9e5\xfd\xc9`5\xef\xf1\x0e6', 'step': b'\x00\x00 B'}}
+E                 {'0.weight': {'w': b'\xbd(\x9b\xba\xad\xb5\xad=\x13B\x05\xbeKO\xee\xbdrpy\xb...
+E                 
+E                 ...Full output truncated, use '-vv' to show
+
+/content/new/tests/test_replay_gpu.py:438: AssertionError
+=============================== warnings summary ===============================
+tests/test_replay_gpu.py::test_gradients_that_are_views_into_one_buffer
+  /content/new/tests/test_replay_gpu.py:138: RuntimeWarning: Replay: PyTorch's update differs from the known recipes. This run continues on the slower CPU path, which stores exact corrections.
+    writer.flush()
+
+tests/test_replay_gpu.py::test_the_gpu_finds_values_that_are_not_finite
+  /content/new/mlcodec_replay/_history.py:531: RuntimeWarning: Replay: PyTorch's update differs from the known recipes. This run continues on the slower CPU path, which stores exact corrections.
+    writer._close()
+
+tests/test_replay_gpu.py::test_the_first_value_that_is_not_finite_has_the_same_name
+  /content/new/mlcodec_replay/_native.py:92: RuntimeWarning: overflow encountered in scalar divide
+    return np.array([lf * wf, b1, f32(1) - b1, b2, f32(1) - b2, ef, bc2s, lf / bc1], np.float32)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_replay_gpu.py::test_documented_examples - assert {'0.weight...
+1 failed, 381 passed, 3 warnings, 132 subtests passed in 130.22s (0:02:10)
+RES {"stage": "recorded", "steps": 24, "params": 162322944, "mb_per_step": 151.01683075, "torch": "2.14.1+cu130", "gpu": "Tesla T4"}
+RES {"stage": "restore", "device": "cuda", "steps": 6, "seconds": 4.376685007999981, "all": [4.51150916000006, 4.376685007999981, 4.081958426000028], "extra_gb": 2.104144896, "exact": true}
+RES {"stage": "restore", "device": "cuda", "steps": 24, "seconds": 6.6370226770000045, "all": [6.716804515999911, 6.188458400999934, 6.6370226770000045], "extra_gb": 2.106970112, "exact": true}
+RES {"stage": "one more step", "device": "cuda", "seconds": 0.12557431494444574}
+RES {"stage": "restore", "device": "cpu", "steps": 6, "seconds": 6.7885475799999995, "all": [6.7885475799999995], "extra_gb": 7.5776e-05, "exact": true}
+RES {"stage": "restore", "device": "cpu", "steps": 24, "seconds": 21.624766207999983, "all": [21.624766207999983], "extra_gb": 7.5776e-05, "exact": true}
+RES {"stage": "one more step", "device": "cpu", "seconds": 0.8242343682222213}
+RES {"stage": "slices", "slices": 1, "seconds": 6.531934674000013, "one_more_step": 0.13715754311111064, "extra_gb": 2.106970112, "exact": true}
+RES {"stage": "slices", "slices": 2, "seconds": 6.0490009370000735, "one_more_step": 0.11257322038889267, "extra_gb": 1.068516352, "exact": true}
+RES {"stage": "slices", "slices": 4, "seconds": 6.000774724999928, "one_more_step": 0.126937479833335, "extra_gb": 0.54348288, "exact": true}
+RES {"stage": "slices", "slices": 8, "seconds": 6.118134809999901, "one_more_step": 0.1406036139444369, "extra_gb": 0.271841792, "exact": true}
+RES {"stage": "full card", "gb_left": 0.75, "seconds": 6.418372734999934, "exact": true, "warnings": []}
+RES {"stage": "full card", "gb_left": 0.05, "seconds": 6.114942897999981, "exact": true, "warnings": []}
+RES {"stage": "upload and kernel", "ms": 132.91297400002122, "steps": 24}
+RES {"stage": "verify", "device": "cuda", "steps": 24, "seconds": 5.859422461000008, "valid": true}
+RES {"stage": "train again", "steps": 24, "seconds_per_step": 1.4556388515833305, "exact": true}
+RES {"stage": "recompute", "steps": 24, "seconds": 35.80771990700009, "of_it_the_start": 1.5876199169999836, "bytes_per_step": 49135.0, "exact": true}
+JOB python benchmarks/going_back.py --work /dev/shm/w --steps 24 | rc 0 | 444 s | total 587 s
+RES {"stage": "setup", "torch": "2.14.1+cu130", "gpu": "Tesla T4", "params": 162322944, "variant": "fp32", "mode": "gpu", "batch": 8, "seq": 512, "steps": 10, "blocks": 2, "work": "/dev/shm/w"}
+RES {"stage": "block", "plain_ms": 1009.2403409000099, "plain_after_ms": 1067.9609079000102, "recorded_ms": 1132.720856800006, "added_percent": 9.062216042318315, "call_ms": 1026.4419713000734, "optimizer_call_ms": 3.5577598999907423, "drain_s": 0.19067687300002945, "bytes_per_param": 2.4547734145334377, "misses": 0, "extra_vram_mb": 2.335744}
+RES {"stage": "block", "plain_ms": 1039.856096099993, "plain_after_ms": 1021.3903114000004, "recorded_ms": 1068.539571800011, "added_percent": 3.678974809809521, "call_ms": 969.510125299962, "optimizer_call_ms": 4.416573600042284, "drain_s": 0.19345867199990607, "bytes_per_param": 2.4598012835449805, "misses": 0, "extra_vram_mb": 0.262144}
+RES {"stage": "restore", "step": 13, "exact": true, "seconds": 13.734909983999842}
+RES {"stage": "summary", "mode": "gpu", "variant": "fp32", "plain_ms": 1034.6119140750034, "other_ms": 1100.6302143000084, "added_percent": [9.062216042318315, 3.678974809809521], "median_percent": 6.370595426063918}
+JOB python benchmarks/recording.py --mode gpu --work /dev/shm/w --variant fp32 --blocks 2 | rc 0 | 152 s | total 739 s
+RES {"stage": "setup", "torch": "2.14.1+cu130", "gpu": "Tesla T4", "params": 162322944, "variant": "clip", "mode": "gpu", "batch": 8, "seq": 512, "steps": 10, "blocks": 1, "work": "/dev/shm/w"}
+RES {"stage": "block", "plain_ms": 1486.7544001999931, "plain_after_ms": 1467.4827370000003, "recorded_ms": 1516.0853059000146, "added_percent": 2.638023658246369, "call_ms": 653.6836929000174, "optimizer_call_ms": 1.271704700002374, "drain_s": 0.08366217699995104, "bytes_per_param": 0.9366756876957578, "misses": 0, "extra_vram_mb": 2.597888}
+RES {"stage": "restore", "step": 13, "exact": true, "seconds": 11.464116549999972}
+RES {"stage": "summary", "mode": "gpu", "variant": "clip", "plain_ms": 1477.1185685999967, "other_ms": 1516.0853059000146, "added_percent": [2.638023658246369], "median_percent": 2.638023658246369}
+JOB python benchmarks/recording.py --mode gpu --work /dev/shm/w --variant clip --blocks 1 | rc 0 | 117 s | total 856 s
+RES {"stage": "setup", "torch": "2.14.1+cu130", "gpu": "Tesla T4", "params": 162322944, "variant": "accum4", "mode": "gpu", "batch": 8, "seq": 512, "steps": 10, "blocks": 1, "work": "/dev/shm/w"}
+RES {"stage": "block", "plain_ms": 5693.535574899988, "plain_after_ms": 5715.9284372, "recorded_ms": 5865.786430899993, "added_percent": 2.823172493978632, "call_ms": 592.653143099983, "optimizer_call_ms": 1.6587638000146399, "drain_s": 0.12032163100002435, "bytes_per_param": 1.432280487101072, "misses": 0, "extra_vram_mb": 2.966528}
+RES {"stage": "restore", "step": 13, "exact": true, "seconds": 12.381432586000074}
+RES {"stage": "summary", "mode": "gpu", "variant": "accum4", "plain_ms": 5704.732006049994, "other_ms": 5865.786430899993, "added_percent": [2.823172493978632], "median_percent": 2.823172493978632}
+JOB python benchmarks/recording.py --mode gpu --work /dev/shm/w --variant accum4 --blocks 1 | rc 0 | 303 s | total 1159 s
+NOHUP

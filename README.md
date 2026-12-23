@@ -85,7 +85,8 @@ Pythia-160m (162 million parameters), real text, one T4 GPU. Every restored step
 
 Bytes per parameter and step. A step file is about 2 % larger than its gradient. With clipping, pcodec needs 1.29 bytes.
 
-Recording from the GPU added 5-6 % to a BF16 step (three blocks of 10 steps) and 10 % to an FP32 step (one block). To go back, Replay loads a
+Recording from the GPU added 40-100 ms to a step on this card. That is about 5 % of a BF16 step and 4-10 % of an FP32 step. A T4 has no BF16 cores, so its
+BF16 steps are slow: on a newer card the percentage is higher. To go back, Replay loads a
 full state, about 3 s here, and then needs 0.13 s for each step. Training a step again takes 1.47 s. [Results](docs/results.md) has the method, the raw logs, the losses and the limits.
 
 ## When to use it, and when not

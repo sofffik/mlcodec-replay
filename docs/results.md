@@ -1,6 +1,6 @@
 # Results
 
-Measured on 2026-12-22.
+Measured on 2026-12-22 and 2026-12-23.
 
 ## Summary
 
@@ -9,7 +9,7 @@ Measured on 2026-12-22.
 | Are restored steps exact? | Yes, all of them, bit for bit |
 | Size of a step | 0.92 bytes per parameter with BF16 training, 2.44 with FP32. A full copy has 12 |
 | Against zstd on the same gradients | 5-11 % smaller, 55 % with gradient clipping |
-| Added time, recording from the GPU | 5-6 % with BF16 (three blocks of 10 steps), 10 % with FP32 (one block). The goal was at most 10 % |
+| Added time, recording from the GPU | On a T4 60-90 ms for a BF16 step and 40-100 ms for an FP32 step. That is about 5 % and 4-10 % there. A T4 has slow BF16 steps, so the BF16 percentage does not carry over to newer cards |
 | Going back | Loading a full state, about 3 s, and then 0.13 s per step on the GPU or 0.79 s on the CPU. Training a step again takes 1.47 s |
 | Where it loses | Coding on the CPU is 4-6 times slower than zstd-1 |
 | When something else is better | If training repeats exactly, snapshots with recomputation are cheaper, see [section 7](#7-full-cost-against-snapshots-with-recomputation) |
@@ -116,21 +116,28 @@ normalization layers, a tiny part of the model, are still smaller with zstd.
 
 Added time of `gpu_writer()`, against plain training in the same process. Each number is a block of 10 steps. The second run
 ([raw log](../benchmarks/results/recording_t4_47fc3ea.log), commit 47fc3ea) has a new kernel that writes the bits, and compares each
-block with plain training before and after it.
+block with the mean of plain training before and after it. The third run ([raw log](../benchmarks/results/recording_t4_9d0ce21.log), commit 9d0ce21) has the same
+kernels and more settings.
 
-| Training | Files | First run | Second run |
-| --- | --- | ---: | ---: |
-| BF16 | RAM disk | 11.4, 12.4, 2.9 % | **4.6, 5.9 %** |
-| BF16 | disk | 11.2, 2.9, 3.9 % | **6.0 %** |
-| FP32 | RAM disk | 18.4, 12.3 % | **10.2 %** |
-| BF16, clipped | RAM disk | 3.6, 7.2 % | - |
-| 4 batches added | RAM disk | 6.7 % | - |
-| BF16, steps without gradient | RAM disk | - | 1.4, -1.4 % |
-| No recording, for comparison | - | 2.1, -2.3, 1.0 % | - |
-| BF16, background writer on the CPU | RAM disk | 279 % | - |
+| Training | Files | First run | Second run | Third run | With the new kernel, ms per step |
+| --- | --- | ---: | ---: | ---: | ---: |
+| BF16 | RAM disk | 11.4, 12.4, 2.9 % | 4.6, 5.9 % | - | 63, 84 |
+| BF16 | disk | 11.2, 2.9, 3.9 % | 6.0 % | - | 86 |
+| FP32 | RAM disk | 18.4, 12.3 % | 10.2 % | 9.1, 3.7 % | 103, 94, 38 |
+| BF16, clipped | RAM disk | 3.6, 7.2 % | - | 2.6 % | 39 |
+| 4 batches added | RAM disk | 6.7 % | - | 2.8 % | 161 |
+| BF16, steps without gradient | RAM disk | - | 1.4, -1.4 % | - | 21, -20 |
+| No recording, for comparison | - | 2.1, -2.3, 1.0 % | - | - | - |
+| BF16, background writer on the CPU | RAM disk | 279 % | - | - | - |
 
-**The goal of at most 10 % is met for BF16. FP32 is at the limit, measured in one block only.** Clipping and added batches were not timed
-with the new kernel. Extra video memory was 2.6 MB. Time of the
+**The noise is as large as the effect.** Plain blocks before and after the same recorded block differ by up to 5.8 %. Against the plain block after it, a
+recorded BF16 block of the second run took 2.1-4.8 % longer, against the one before it 7.2-7.5 %. Recording was slower than both neighbours in every block of the second and third run with
+gradients, so it does cost time, but the last digits of these numbers mean nothing.
+
+**A T4 has no BF16 cores.** Its plain BF16 step takes 1.3-1.5 s, longer than an FP32 step with 1.0 s. A card with BF16 cores trains several times faster, and
+recording does not become faster at the same rate. So look at the milliseconds, not at the percentage.
+
+Extra video memory was 2.6 MB. Time of the
 parts on the GPU:
 
 | Part | BF16, first run | BF16, second run | FP32, first run | FP32, second run |
@@ -152,6 +159,18 @@ Going back, files on a RAM disk, all states exact:
 | 24 steps, with loading the full state | 6.1 s | 20.6 s |
 | Extra video memory | 2.1 GB | 0 |
 
+With less video memory, the state goes through the GPU in slices. Third run, 24 steps back with loading the full state, all exact:
+
+| Slices | Time | Extra video memory |
+| --- | ---: | ---: |
+| 1 | 6.5 s | 2.11 GB |
+| 2 | 6.0 s | 1.07 GB |
+| 4 | 6.0 s | 0.54 GB |
+| 8 | 6.1 s | 0.27 GB |
+| As many as needed with 0.75 GB free | 6.4 s | - |
+| As many as needed with 0.05 GB free | 6.1 s | - |
+| On the CPU | 21.6 s | 0 |
+
 Training one step again took 1.47 s. `recompute()` over 24 steps without gradient took 35.5 s and was exact. Such a step takes 49 KB.
 
 ### Against what was expected
@@ -170,7 +189,12 @@ Training one step again took 1.47 s. `recompute()` over 24 steps without gradien
 | Extra video memory | below 300 MB | 2.6 MB | better |
 | Write the bits, BF16 and FP32, new kernel | 8-16, 12-25 ms | 8.8, 12.4 ms | as expected |
 | Added time, BF16 | 4-7 % | 4.6-6.0 % | as expected |
-| Added time, FP32 | 6-10 % | 10.2 % | slightly worse |
+| Added time, FP32, second run | 6-10 % | 10.2 % | slightly worse |
+| Added time, FP32, two blocks of the third run | 8-12 % | 9.1, 3.7 % | one as expected, one better |
+| Added time with clipping, with 4 batches added | 4-7 %, 2-4 % | 2.6 %, 2.8 % | better, as expected |
+| Extra video memory with 4 slices | 25-35 % of one slice | 26 % | as expected |
+| 24 steps back in 1, 2, 4, 8 slices | 6, 6.5, 7, 8 s | 6.5, 6.0, 6.0, 6.1 s | better: slices cost nothing here |
+| With 0.05 GB free | the CPU does it | the GPU did it | better |
 | Added time, steps without gradient | below 2 % | 0 % within the noise | as expected |
 | One more step back on the GPU | 0.10-0.20 s | 0.13 s | as expected |
 | Mean return with a full state every 100 steps | 10-16 s | 9.5 s | slightly better |
