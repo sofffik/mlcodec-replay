@@ -613,3 +613,24 @@ def test_a_full_card_makes_the_slices_smaller(tmp_path, small_card):
     with pytest.warns(RuntimeWarning, match="OutOfMemoryError.*CPU"):
         assert same(run.restore(6), want[6])
     assert bits(model, opt) == want[6]
+
+
+def test_verify_reads_the_checksums_of_steps_from_the_cpu(tmp_path):
+    """Each checksum in a step that record() wrote, changed by one bit: the same report from both. The state itself is right."""
+    model, opt, run = setup(tmp_path, checkpoint_interval=0)
+    for step in range(1, 6):
+        backward(model, opt, step)
+        run.record()
+    want, cuda, path = bits(model, opt), run._store.device, sorted(run._store.objects.glob("*.mlrs"))[2]
+    good = path.read_bytes()
+    start = 20 + struct.unpack_from("<I", good, 8)[0]
+    tensor = next(t for t in R.step_info(path)["tensors"] if t["codecs"]["w"] == "predicted")
+    for key in ("w", "m", "v"):
+        at = start + tensor["parts"][key][0]
+        path.write_bytes(good[:at] + bytes([good[at] ^ 1]) + good[at + 1:])
+        assert same(run.restore(5, device="cuda"), want)
+        reports = []
+        for device in (None, cuda):
+            run._store.device = device
+            reports.append(run.verify())
+        assert reports[0] == reports[1] and [x["step"] for x in reports[0] if not x["valid"]] == [3, 4, 5]

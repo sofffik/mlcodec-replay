@@ -75,7 +75,8 @@ CUDA device and the history has `level="adaptive"` of Replay 1.4 or newer, the G
 `verify()` and `resume()`. If a second copy of
 weights and moments does not fit into the free video memory, it goes through the GPU in slices, each through all steps. A reader without an optimizer can ask for it with `restore(step, device="cuda")`, and `device="cpu"` turns
 it off. Both ways give the same bits and the same messages about damaged files: the GPU finds the first step it cannot
-confirm, and the CPU applies this one step to name the reason. With almost no free video memory the CPU does all of it, with a warning.
+confirm, and the CPU applies this one step to name the reason. One exception: `restore()` on the GPU does not read the checksums of single arrays in
+steps that the CPU wrote. It compares the state it returns with the checksum in the index, and `verify()` reads all of them. With almost no free video memory the CPU does all of it, with a warning.
 
 ## Preview another learning rate
 

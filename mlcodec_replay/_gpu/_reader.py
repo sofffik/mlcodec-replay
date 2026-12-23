@@ -71,8 +71,9 @@ class Record:
 class Slice:
     """A part of the state on the GPU, padded to whole chunks. The first slice (lead) also starts the records of the steps."""
 
-    def __init__(self, state, pieces, device, threads, lead):
+    def __init__(self, state, pieces, device, threads, lead, strict):
         self.state, self.pieces, self.device, self.threads, self.lead = state, pieces, device, threads, lead
+        self.forms = ("replayed",) if strict else ("replayed", "predicted")    # the GPU cannot compute the checksum of "predicted"
         self.names = list(state)
         self.index = {name: i for i, name in enumerate(self.names)}
         self.mine = {piece[0]: k for k, piece in enumerate(pieces)}
@@ -109,8 +110,8 @@ class Slice:
                 return None
             for t in h["tensors"]:
                 parts, codecs = self.state.get(t["name"]), t.get("codecs", {})
-                if (parts is None or t["n"] != parts["w"].size or tuple(t["shape"]) != parts["w"].shape or "step" not in parts
-                        or any(codecs.get(k) not in ("predicted", "replayed") for k in KEYS)):
+                if (parts is None or not t["n"] or t["n"] != parts["w"].size or tuple(t["shape"]) != parts["w"].shape or "step" not in parts
+                        or any(codecs.get(k) not in self.forms for k in KEYS)):
                     return None
             P, table = len(self.pieces), np.zeros(len(self.pieces), TENSOR)
             table["n"] = [self.state[self.names[i]]["w"].size for i, *_ in self.pieces]
@@ -278,13 +279,13 @@ def _room(state, last):
     return out
 
 
-def stretch(state, paths, device, threads, most):
+def stretch(state, paths, device, threads, most, strict=False):
     """Apply steps until one needs the CPU, with at most `most` chunks on the GPU at a time.
 
     Returns the new state, the records of the steps, and why the next step failed, or None. After a failure there is no state."""
     records, out, reason, chunks = [], None, None, [-(-parts["w"].size // CHUNK) for parts in state.values()]
     for number, pieces in enumerate(cut(chunks, most)):
-        part = Slice(state, pieces, device, threads, not number)
+        part = Slice(state, pieces, device, threads, not number, strict)
         count, why = part.run(paths, records)
         if number == 0 or why is not None:           # later slices stop where the first one did, or before
             paths, reason = paths[:count], why
@@ -298,19 +299,22 @@ def stretch(state, paths, device, threads, most):
     return out, records[:len(paths)], reason
 
 
-def follow(state, paths, device, threads=None, seen=None):
+def follow(state, paths, device, threads=None, seen=None, strict=False):
     """The state after the steps in these files. Raises StepFailed for the first step that cannot be confirmed.
 
     seen(record, state) is called after every step, in order. One of the two is None: the record of a step on the GPU, or the
-    state after a step on the CPU.
+    state after a step on the CPU. strict: leave steps to the CPU if they have a checksum that the GPU cannot compute. Without it
+    only the checksum of the state after the last step, which the caller compares, covers them.
     """
     device, at = torch.device(device), 0
+    if device.index is None:                         # mem_get_info() of older versions needs a number
+        device = torch.device(device.type, torch.cuda.current_device())
     with torch.no_grad(), torch.cuda.device(device):
         most = max(SMALLEST, free_chunks(device)) if paths else 0
         while at < len(paths):
             done = None
             try:
-                done = stretch(state, paths[at:], device, threads, most)
+                done = stretch(state, paths[at:], device, threads, most, strict)
             except torch.cuda.OutOfMemoryError:
                 most = min(most, sum(-(-parts["w"].size // CHUNK) for parts in state.values())) // 2
                 if most < SMALLEST:
@@ -411,7 +415,7 @@ def inspect(state, entries, paths, device, threads, decode):
         one()
     try:
         one()
-        follow(state, paths, device, threads, seen)
+        follow(state, paths, device, threads, seen, strict=True)
     except Wrong:                                    # also a step written on the CPU, whose checksums the GPU cannot compute
         failed = len(found)
     except StepFailed as exc:
