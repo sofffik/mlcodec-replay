@@ -63,4 +63,16 @@ coding thread started BLAS threads.
 | T3 | Steps without gradient | below 2 % |
 | T4 | CPU coding of all BF16 gradients (it was 4.4 s, zstd-1 0.75 s) | 1.2-2.0 s with the replay of the step included |
 
+## Going back in slices (written 2026-12-23, before the first run)
+
+Restoring on the GPU needed room for the whole state, 13 bytes per parameter. Without it the CPU applied the steps, about six times slower. Now
+the state is cut into slices that fit. Each one goes through all steps and reads only its own part of the files.
+
+| # | Question | Expected |
+| --- | --- | --- |
+| P1 | Restored states with 2, 4 and 8 slices | bit-exact, and the same reports about damaged files |
+| P2 | Extra video memory with 4 slices | 25-35 % of that for the whole state |
+| P3 | Time of one more step with 4 slices, files in RAM | 1.1-1.5 times that of one slice; more only from headers read again |
+| P4 | One slice, compared with version 1.4.0 | no slower than the noise |
+
 The outcome is in [Results](../docs/results.md#against-what-was-expected), the wrong expectations included.
