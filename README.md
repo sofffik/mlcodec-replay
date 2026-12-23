@@ -17,6 +17,22 @@ last full copy and checks the result. Nothing is rounded or left out.
 
 ![A step file holds the coded gradient and a checksum or an exact correction. To go back, Replay repeats the recorded steps from the last full copy and compares checksums.](docs/images/how-it-works.svg)
 
+## Example: training breaks, go back
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/go-back-dark.svg">
+  <img src="docs/images/go-back-light.svg" width="880" alt="Animation of a real run in four steps: train as usual with run.record(); after step 110 training breaks; run.restore(100) goes back; run.branch trains on with the old learning rate.">
+</picture>
+
+This is a real run of a small network with 4,417 parameters:
+
+1. **Train.** Replay stores every step in a small file. The error falls to 0.04 at step 100.
+2. **Break.** After step 110 the learning rate becomes 100 times too high. The error jumps to 289 and is still 0.31 at step 160.
+3. **Go back.** `restore(100)` gives the weights and the optimizer of step 100; their SHA-256 is the same as during training.
+4. **Train on.** A new branch keeps the old learning rate and ends at 0.005. Both runs stay in the history.
+
+The [script](docs/images/go_back.py) repeats the run and draws the picture from its [numbers](docs/images/go-back.json).
+
 ## Features
 
 - **Exact.** Weights, moments and counters come back bit for bit. Damaged files are found and named.
