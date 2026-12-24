@@ -5,6 +5,7 @@
 [![Licence: PolyForm Noncommercial](https://img.shields.io/badge/licence-PolyForm%20Noncommercial%201.0.0-blue)](LICENSE.md)
 ![Python 3.8+](https://img.shields.io/badge/python-3.8%2B-blue)
 ![PyTorch: AdamW, Adam, SGD](https://img.shields.io/badge/PyTorch-AdamW%20%7C%20Adam%20%7C%20SGD-ee4c2c)
+[![tests](https://github.com/sofffik/mlcodec-replay/actions/workflows/tests.yml/badge.svg)](https://github.com/sofffik/mlcodec-replay/actions/workflows/tests.yml)
 [![Changelog](https://img.shields.io/badge/changelog-1.4.1-informational)](CHANGELOG.md)
 
 [Documentation](docs/README.md) · [Getting started](docs/getting-started.md) · [Examples](examples/README.md) · [Use cases](docs/use-cases.md) · [Questions](docs/faq.md) · [API reference](docs/api.md) · [Results](docs/results.md) · [Changelog](CHANGELOG.md)
