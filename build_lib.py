@@ -25,7 +25,8 @@ def libname(base):
     return {'win32': base + '.dll', 'darwin': 'lib' + base + '.dylib'}.get(sys.platform, 'lib' + base + '.so')
 
 
-zig = [sys.executable, '-m', 'ziglang', 'cc']
+# Left alone, zig uses every instruction of the building machine, AVX-512 too, and the library then dies on other processors.
+zig = [sys.executable, '-m', 'ziglang', 'cc', '-mcpu=baseline']
 arch = shlex.split(os.environ.get('ARCHFLAGS', '')) if sys.platform == 'darwin' else []
 if sys.platform == 'darwin':
     compilers = [['clang'] + arch, ['cc'] + arch, zig]

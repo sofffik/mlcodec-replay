@@ -6,7 +6,7 @@
 ![Python 3.8+](https://img.shields.io/badge/python-3.8%2B-blue)
 ![PyTorch: AdamW, Adam, SGD](https://img.shields.io/badge/PyTorch-AdamW%20%7C%20Adam%20%7C%20SGD-ee4c2c)
 [![tests](https://github.com/sofffik/mlcodec-replay/actions/workflows/tests.yml/badge.svg)](https://github.com/sofffik/mlcodec-replay/actions/workflows/tests.yml)
-[![Changelog](https://img.shields.io/badge/changelog-1.4.1-informational)](CHANGELOG.md)
+[![Changelog](https://img.shields.io/badge/changelog-1.4.2-informational)](CHANGELOG.md)
 
 [Documentation](docs/README.md) · [Getting started](docs/getting-started.md) · [Examples](examples/README.md) · [Use cases](docs/use-cases.md) · [Questions](docs/faq.md) · [API reference](docs/api.md) · [Results](docs/results.md) · [Changelog](CHANGELOG.md)
 
@@ -54,7 +54,7 @@ python -m pip install ".[torch]"
 The build needs a C compiler: Clang or GCC. On 64-bit Windows a ready package needs none:
 
 ```bash
-python -m pip install https://github.com/sofffik/mlcodec-replay/releases/download/v1.4.1/mlcodec_replay-1.4.1-py3-none-win_amd64.whl
+python -m pip install https://github.com/sofffik/mlcodec-replay/releases/download/v1.4.2/mlcodec_replay-1.4.2-py3-none-win_amd64.whl
 ```
 
 x86-64 processors need FMA. [Compatibility](docs/compatibility.md) lists what was tested. To read histories without PyTorch, use `python -m pip install .`
@@ -156,7 +156,7 @@ Bug reports are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md) and the [code of
   author  = {Budman, Sofia},
   title   = {MLCodec Replay: a lossless history of every optimizer step},
   year    = {2026},
-  version = {1.4.1},
+  version = {1.4.2},
   url     = {https://github.com/sofffik/mlcodec-replay}
 }
 ```

@@ -34,8 +34,8 @@ CPU. The result is the same.
 | Python | 3.8 or newer | 3.12 and 3.13 |
 | PyTorch | no minimum | 2.5.1, 2.14.1 and 2.16.0 |
 | NumPy | no minimum | 1.26.4, 2.3.5, 2.5.0 and 2.5.5 |
-| Processor | x86-64 with FMA, or ARM64 | x86-64. On ARM64 only writing and reading one step |
-| System | Linux, macOS, 64-bit Windows | Linux, Windows 11, Windows Server 2025 |
+| Processor | x86-64 with FMA, or ARM64 | x86-64, ARM64 (Apple). On ARM64 with Linux only writing and reading one step |
+| System | Linux, macOS, 64-bit Windows | Linux, Windows 11, Windows Server 2025, macOS 15 |
 | GPU | a CUDA device, with the run-time compiler NVRTC that comes with PyTorch | Tesla T4 with driver 580.82, RTX 4050 Laptop |
 | Compiler | Clang, GCC, or Zig from `pip install ziglang`. On Windows only Zig | GCC 13.3 on Linux, Zig on Windows |
 
@@ -47,6 +47,7 @@ CPU. The result is the same.
 | Version of Replay | Setting | What ran | Record |
 | --- | --- | --- | --- |
 | 1.4.1, commit 80b0596 | GitHub, x86-64 CPU, Ubuntu and Windows Server 2025, Python 3.12, PyTorch 2.16.0, NumPy 2.5.5 | All 365 tests that need no GPU, on each system | [run](https://github.com/sofffik/mlcodec-replay/actions/runs/51570009602) |
+| 1.4.1, commit c803b64 | GitHub, Apple ARM64 CPU, macOS 15, Python 3.12 | The same 365 tests | [run](https://github.com/sofffik/mlcodec-replay/actions/runs/51572072442) |
 | 1.4.1, commit 80b0596 | GitHub, ARM64 CPU, Linux, Python 3.12, NumPy 2.2.6, without PyTorch | Writing and reading one fixed step, compared byte for byte, from a built package | [run](https://github.com/sofffik/mlcodec-replay/actions/runs/51570869190) |
 | 1.4.1 | Windows 11, RTX 4050 Laptop, Python 3.12, PyTorch 2.5.1 | All tests, on the CPU and on the GPU | [summary](../benchmarks/results/tests_windows_1.4.1.txt) |
 | 1.4.1, commit 9d0ce21, before the release | Colab, T4, Python 3.13, PyTorch 2.14.1 with CUDA 13.0 | All tests, on the CPU and on the GPU. One failed because it read the wrong example of the documentation, which was corrected afterwards. Then going back in slices and recording | [third log](../benchmarks/results/recording_t4_9d0ce21.log) |
@@ -57,8 +58,8 @@ CPU. The result is the same.
 The recipes for AdamW and SGD on CUDA were compared with PyTorch 2.5.1 on an RTX 4050, and the newer fused AdamW with PyTorch 2.14.1 on a T4 and an A100. This is noted in
 [replay.c](../src_c/replay.c), without a log.
 
-The tests run on GitHub [after every change](https://github.com/sofffik/mlcodec-replay/actions/workflows/tests.yml), without a GPU. There is no record yet of a test on macOS, of
-training on ARM64, or of a Python version other than 3.12 and 3.13. Nor were the callbacks for Transformers and Lightning tested again after 1.1.
+The tests run on GitHub [after every change](https://github.com/sofffik/mlcodec-replay/actions/workflows/tests.yml), without a GPU. There is no record of
+training on ARM64 with Linux, or of a Python version other than 3.12 and 3.13. Nor were the callbacks for Transformers and Lightning tested again after 1.1.
 
 ## Which version reads which history
 

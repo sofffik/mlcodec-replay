@@ -21,7 +21,7 @@ python -m pip install ".[torch]"
 Ready package for 64-bit Windows, without a compiler. Install PyTorch separately:
 
 ```bash
-python -m pip install https://github.com/sofffik/mlcodec-replay/releases/download/v1.4.1/mlcodec_replay-1.4.1-py3-none-win_amd64.whl
+python -m pip install https://github.com/sofffik/mlcodec-replay/releases/download/v1.4.2/mlcodec_replay-1.4.2-py3-none-win_amd64.whl
 ```
 
 ## Record a first history

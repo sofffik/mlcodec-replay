@@ -4,11 +4,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 [Semantic Versioning](https://semver.org/). Versions up to 1.3 were developed inside the
 [mlcodec](https://github.com/sofffik/mlcodec) repository.
 
-## Unreleased
+## [1.4.2] - 2026-12-24
+
+### Fixed
+
+- A library built with Zig, as always on Windows, used every instruction of the processor that built it. On another computer it could stop with an illegal
+  instruction. Now it is built for every x86-64 processor with FMA. The files are byte for byte the same.
+
+### Added
 
 - Companies can evaluate Replay free for 60 days, see [COMMERCIAL.md](COMMERCIAL.md).
 - Three example programs, and new pages: questions, use cases, mathematics.
-- Tests on GitHub for Linux, Windows and macOS.
+- Tests on GitHub for Linux, Windows and macOS, and built packages for these systems.
 
 ## [1.4.1] - 2026-12-23
 
@@ -69,6 +76,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - `TrainingState`, `verify()`, `resume()`, `optimize()`, HTML reports, local interface and the `mlcodec-replay` command.
 - The step format `MLRSTEP1` is frozen: later versions read it.
 
+[1.4.2]: https://github.com/sofffik/mlcodec-replay/releases/tag/v1.4.2
 [1.4.1]: https://github.com/sofffik/mlcodec-replay/releases/tag/v1.4.1
 [1.4.0]: https://github.com/sofffik/mlcodec-replay/releases/tag/v1.4.0
 [1.3.0]: https://github.com/sofffik/mlcodec/commit/df14ad3
