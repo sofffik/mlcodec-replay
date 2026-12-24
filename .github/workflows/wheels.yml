@@ -1,0 +1,79 @@
+name: wheels
+
+on:
+  workflow_dispatch: {}
+  workflow_call: {}          # publish.yml builds the release packages with it
+  push:
+    branches:
+      - "wheels*"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: wheel-${{ matrix.os }}-${{ matrix.arch }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            arch: x86_64
+          - os: ubuntu-24.04-arm
+            arch: aarch64
+          - os: macos-15-intel
+            arch: x86_64
+          - os: macos-15
+            arch: arm64
+          - os: windows-latest
+            arch: x86_64
+    env:
+      CIBW_BUILD: "cp312-*"        # the library does not use the Python C API: one py3-none wheel per platform
+      CIBW_SKIP: "*musllinux*"
+      CIBW_ARCHS: native
+      CIBW_ENVIRONMENT: PIP_PREFER_BINARY=1
+      CIBW_TEST_REQUIRES: pytest
+      # The frozen-format test from a copy outside the checkout, so that the installed wheel is imported.
+      CIBW_TEST_COMMAND: >-
+        python "{project}/.github/wheel_check.py" "{project}"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: install cibuildwheel
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "cibuildwheel==2.*"
+      - name: build and test wheels
+        run: python -m cibuildwheel --output-dir wheelhouse
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-${{ matrix.os }}-${{ matrix.arch }}
+          path: wheelhouse/*.whl
+
+  summary:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: wheel-*
+          path: artifacts
+          merge-multiple: true
+      - name: list the wheels
+        run: find artifacts -type f -printf '%f\n' | sort
+      - name: no library may need AVX-512
+        run: |
+          set -e
+          for w in artifacts/*win_amd64.whl artifacts/*x86_64.whl; do
+            d=$(mktemp -d); unzip -q "$w" -d "$d"
+            for f in $(find "$d" -name '*.dll' -o -name '*.so'); do
+              objdump -d "$f" > dis.txt; test "$(wc -l < dis.txt)" -gt 100
+              if grep -qE '%zmm|%k[1-7]' dis.txt; then echo "$(basename "$w") $(basename "$f"): AVX-512 found"; exit 1; fi
+              echo "$(basename "$w") $(basename "$f"): ok"
+            done
+          done
