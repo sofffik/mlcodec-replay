@@ -58,7 +58,8 @@ CPU. The result is the same.
 The recipes for AdamW and SGD on CUDA were compared with PyTorch 2.5.1 on an RTX 4050, and the newer fused AdamW with PyTorch 2.14.1 on a T4 and an A100. This is noted in
 [replay.c](../src_c/replay.c), without a log.
 
-The tests run on GitHub [after every change](https://github.com/sofffik/mlcodec-replay/actions/workflows/tests.yml), without a GPU. There is no record of
+The tests run on GitHub [after every change](https://github.com/sofffik/mlcodec-replay/actions/workflows/tests.yml), on Linux and Windows without a GPU,
+and before a release also on macOS. There is no record of
 training on ARM64 with Linux, or of a Python version other than 3.12 and 3.13. Nor were the callbacks for Transformers and Lightning tested again after 1.1.
 
 ## Which version reads which history

@@ -10,18 +10,20 @@ permissions:
   contents: read
 
 concurrency:
-  group: tests-${{ github.ref }}
+  group: tests-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
   tests:
+    # GitHub is short of Apple machines and cancels a job that gets none within 15 minutes, so a push does not wait for one.
+    # Started by hand (before a release), the tests also run on Apple.
     name: ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-15]
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["ubuntu-latest", "windows-latest", "macos-15"]' || '["ubuntu-latest", "windows-latest"]') }}
     env:
       OMP_NUM_THREADS: "2"
       MKL_NUM_THREADS: "2"
