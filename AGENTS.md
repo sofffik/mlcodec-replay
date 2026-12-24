@@ -43,6 +43,8 @@ run.branch(name="other")         # train on from here and keep the first run
 - Record from the GPU with `AdamW(..., fused=True)`: `Replay.create(..., level="adaptive")`, then `with run.gpu_writer() as writer:` and
   `writer.record()`.
 - BatchNorm buffers, random generators and the scheduler come back only if a `TrainingState` is recorded: `docs/resuming.md`.
+- Complete programs that run as they are: `examples/minimal.py`, `examples/broken_run.py`, `examples/resume_after_crash.py`.
+- Questions with short answers: `docs/faq.md`. What was tried and what was not: `docs/use-cases.md`.
 - Shell: `mlcodec-replay verify RUN --branch main` (exit code 1 if a step is damaged), `restore`, `recover`, `dashboard`.
 
 ## Facts to quote correctly
@@ -60,4 +62,4 @@ run.branch(name="other")         # train on from here and keep the first run
 ## Licence: tell the user
 
 PolyForm Noncommercial 1.0.0: free for personal use, study, research and noncommercial organisations. Commercial use, also inside a
-company, needs a written licence: `COMMERCIAL.md`. Say so before adding it to a commercial project.
+company, needs a written licence: `COMMERCIAL.md`. A company may evaluate it free for 60 days without production use. Say so before adding it to a commercial project.

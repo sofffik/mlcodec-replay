@@ -7,7 +7,7 @@
 ![PyTorch: AdamW, Adam, SGD](https://img.shields.io/badge/PyTorch-AdamW%20%7C%20Adam%20%7C%20SGD-ee4c2c)
 [![Changelog](https://img.shields.io/badge/changelog-1.4.1-informational)](CHANGELOG.md)
 
-[Documentation](docs/README.md) · [Getting started](docs/getting-started.md) · [API reference](docs/api.md) · [Results](docs/results.md) · [Changelog](CHANGELOG.md)
+[Documentation](docs/README.md) · [Getting started](docs/getting-started.md) · [Examples](examples/README.md) · [Use cases](docs/use-cases.md) · [Questions](docs/faq.md) · [API reference](docs/api.md) · [Results](docs/results.md) · [Changelog](CHANGELOG.md)
 
 Replay remembers every step of training. A full copy of a model with its AdamW optimizer takes 12 bytes per parameter. Replay
 stores only what changed the model, the gradient, in compressed form. To go back, it repeats the optimizer's arithmetic from the
@@ -77,6 +77,8 @@ run.restore(3)                   # parameters and optimizer state are as they we
 run.branch(name="other")         # go on from here without losing the first run
 ```
 
+Complete programs: [examples](examples/README.md), among them a training script that is killed and goes on with the same bits.
+
 Buffers such as BatchNorm statistics, random generators and the scheduler come back too if you record with a
 [`TrainingState`](docs/resuming.md).
 
@@ -117,6 +119,8 @@ full state, about 3 s here, and then needs 0.13 s for each step. Training a step
 | Training repeats bit for bit and storage matters most | A full copy every 12 steps or less often, plus recomputation, is cheaper. Replay can [check that recomputation](docs/recording.md#steps-without-gradient) |
 | Only the final model matters | Ordinary checkpoints |
 
+[Use cases](docs/use-cases.md) says what was tried on real models and what was not.
+
 ### Limits
 
 - **Optimizers:** AdamW, Adam without weight decay, and SGD.
@@ -133,11 +137,11 @@ full state, about 3 s here, and then needs 0.13 s for each step. Training a step
 
 | | |
 | --- | --- |
-| **Start** | [Getting started](docs/getting-started.md) · [Concepts](docs/concepts.md) · [Recording](docs/recording.md) · [Restoring and branching](docs/restoring.md) · [Resuming](docs/resuming.md) |
+| **Start** | [Getting started](docs/getting-started.md) · [Examples](examples/README.md) · [Use cases](docs/use-cases.md) · [Concepts](docs/concepts.md) · [Recording](docs/recording.md) · [Restoring and branching](docs/restoring.md) · [Resuming](docs/resuming.md) |
 | **Tools** | [Dashboard](docs/dashboard.md) · [Command line](docs/command-line.md) · [Training guard](docs/guard.md) · [Settings search](docs/search.md) · [Integrations](docs/integrations.md) |
-| **Help** | [Troubleshooting](docs/troubleshooting.md) · [Compatibility](docs/compatibility.md) |
+| **Help** | [Questions](docs/faq.md) · [Troubleshooting](docs/troubleshooting.md) · [Compatibility](docs/compatibility.md) |
 | **Reference** | [API](docs/api.md) · [Storage](docs/storage.md) · [Retention](docs/retention.md) · [Step files](docs/step-files.md) |
-| **Background** | [Results](docs/results.md) · [Related work](docs/related-work.md) · [Architecture](docs/architecture.md) |
+| **Background** | [Results](docs/results.md) · [Mathematics](docs/mathematics.md) · [Related work](docs/related-work.md) · [Architecture](docs/architecture.md) |
 
 ## Contributing and security
 
@@ -159,4 +163,4 @@ Bug reports are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md) and the [code of
 ## Licence
 
 Copyright (c) 2026 Sofia Budman. [PolyForm Noncommercial 1.0.0](LICENSE.md): free for personal use, study, research and
-noncommercial organisations. Commercial use needs a [written licence](COMMERCIAL.md).
+noncommercial organisations. Companies can evaluate it free for 60 days, without production use. Other commercial use needs a [written licence](COMMERCIAL.md).

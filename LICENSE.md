@@ -1,6 +1,6 @@
 Required Notice: Copyright (c) 2026 Sofia Budman (https://github.com/sofffik)
 
-Required Notice: Commercial use of any kind requires a separate written licence from Sofia Budman. See COMMERCIAL.md.
+Required Notice: Commercial use beyond the free 60-day internal evaluation in COMMERCIAL.md requires a separate written licence from Sofia Budman.
 
 # Licensing
 
@@ -8,7 +8,8 @@ mlcodec-replay is licensed under the **PolyForm Noncommercial License 1.0.0** (f
 
 - **Free** for personal use, study, research, and for noncommercial organisations (schools, universities,
   charities, public bodies).
-- **Any commercial use needs a separate written licence from the author**, Sofia Budman: inside a company
+- **Free for companies for 60 days**, for internal evaluation only: see `COMMERCIAL.md`.
+- **Any other commercial use needs a separate written licence from the author**, Sofia Budman: inside a company
   (also for internal work such as training, storing or serving models), in a product or service offered for a fee,
   as a hosted or managed service, or shipped with commercially distributed software. See `COMMERCIAL.md`.
 - Keep the two Required Notice lines above in every copy you pass on.

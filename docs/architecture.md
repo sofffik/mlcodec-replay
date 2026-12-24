@@ -89,4 +89,4 @@ which card and which versions you used.
 
 ---
 
-Previous: [Related work](related-work.md) · [All pages](README.md)
+Previous: [Mathematics](mathematics.md) · [All pages](README.md)

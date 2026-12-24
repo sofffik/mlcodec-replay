@@ -6,6 +6,7 @@
 | Put it into your training loop | [In your training loop](recording.md#in-your-training-loop), then [Resuming](resuming.md) |
 | Know whether it fits your model | [Compatibility](compatibility.md) and [when to use it, and when not](../README.md#when-to-use-it-and-when-not) |
 | Understand an error message | [Troubleshooting](troubleshooting.md) |
+| Run a complete program | [Examples](../examples/README.md) |
 | Change the code | [Contributing](../CONTRIBUTING.md) and [Architecture](architecture.md) |
 
 ## Guides
@@ -24,6 +25,8 @@
 | [Integrations](integrations.md) | Transformers, Lightning, TensorBoard, MLflow, W&B, Jupyter |
 | [Distributed training](distributed.md) | Several CPU workers with DDP |
 | [Troubleshooting](troubleshooting.md) | Error messages, their causes and what to do |
+| [Questions](faq.md) | Short answers: choosing a tool, optimizers, disk space, safety, licence |
+| [Use cases](use-cases.md) | What was tried on real models, what should work, what Replay is wrong for |
 
 ## Reference
 
@@ -44,6 +47,7 @@
 | [Earlier measurements](earlier-measurements.md) | Versions 0.1 to 1.2 |
 | [Validation of earlier versions](../checks/README.md) | Checks of 1.1 to 1.3 on the CPU |
 | [Related work](related-work.md) | What others have published |
+| [Mathematics](mathematics.md) | Why the bits are the same, the checksum, the gradient stream, the cost of going back |
 | [Architecture](architecture.md) | For contributors: modules, the way of a step, how to add an optimizer |
 
 [A local notebook](../examples/Replay_Local.ipynb), in Russian, shows a bad update, its retry and a search.

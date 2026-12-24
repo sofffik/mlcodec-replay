@@ -716,4 +716,4 @@ All participants must resume before recording any further steps. [source](../mlc
 
 ---
 
-Previous: [Troubleshooting](troubleshooting.md) · [All pages](README.md) · Next: [Compatibility](compatibility.md)
+Previous: [Use cases](use-cases.md) · [All pages](README.md) · Next: [Compatibility](compatibility.md)

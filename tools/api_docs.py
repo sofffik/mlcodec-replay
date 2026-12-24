@@ -19,7 +19,7 @@ arguments after it are given by name.
 """
 FOOT = """---
 
-Previous: [Troubleshooting](troubleshooting.md) · [All pages](README.md) · Next: [Compatibility](compatibility.md)
+Previous: [Use cases](use-cases.md) · [All pages](README.md) · Next: [Compatibility](compatibility.md)
 """
 # title, introduction, [(module, name or names of methods)]
 SECTIONS = [

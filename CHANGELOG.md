@@ -4,6 +4,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 [Semantic Versioning](https://semver.org/). Versions up to 1.3 were developed inside the
 [mlcodec](https://github.com/sofffik/mlcodec) repository.
 
+## Unreleased
+
+- Companies can evaluate Replay free for 60 days, see [COMMERCIAL.md](COMMERCIAL.md).
+- Three example programs, and new pages: questions, use cases, mathematics.
+- Tests on GitHub for Linux, Windows and macOS.
+
 ## [1.4.1] - 2026-12-23
 
 ### Changed

@@ -93,6 +93,17 @@ def test_examples_run(name, tmp_path):
     assert done.returncode == 0, done.stderr[-2000:]
 
 
+@pytest.mark.parametrize("name, end", [("minimal", "after step 10: True"), ("broken_run", "{'main': 150, 'old-rate': 150}"),
+                                       ("resume_after_crash", "the same bits: True")])
+def test_example_programs(name, end, tmp_path):
+    pytest.importorskip("torch")
+    env = dict(os.environ, PYTHONPATH=str(ROOT), PYTHONUTF8="1")
+    done = subprocess.run([sys.executable, str(ROOT / "examples" / (name + ".py"))], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=300)
+    assert done.returncode == 0, done.stderr[-2000:]
+    assert done.stdout.strip().endswith(end), done.stdout
+    assert end in (ROOT / "examples" / "README.md").read_text(encoding="utf-8")
+
+
 def test_version_is_the_same_everywhere():
     import mlcodec_replay
     version = mlcodec_replay.__version__

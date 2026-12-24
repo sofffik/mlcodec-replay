@@ -71,4 +71,4 @@ None of the three stores gradients of every layer and replays the optimizer from
 
 ---
 
-Previous: [Earlier measurements](earlier-measurements.md) · [All pages](README.md) · Next: [Architecture](architecture.md)
+Previous: [Earlier measurements](earlier-measurements.md) · [All pages](README.md) · Next: [Mathematics](mathematics.md)
