@@ -50,4 +50,4 @@
 | [Mathematics](mathematics.md) | Why the bits are the same, the checksum, the gradient stream, the cost of going back |
 | [Architecture](architecture.md) | For contributors: modules, the way of a step, how to add an optimizer |
 
-[A local notebook](../examples/Replay_Local.ipynb), in Russian, shows a bad update, its retry and a search.
+[A local notebook](../examples/Replay_Local.ipynb) shows a bad update, its retry and a search.

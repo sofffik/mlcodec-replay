@@ -11,4 +11,4 @@ Every program makes its own small network and data. Nothing is downloaded, no GP
 
 Each takes some seconds, most of them for loading PyTorch. The tests run all three on every change.
 
-[Replay_Local.ipynb](Replay_Local.ipynb) is a longer notebook, in Russian: a bad update with an automatic retry, a search for settings, storage and recording in the background.
+[Replay_Local.ipynb](Replay_Local.ipynb) is a longer notebook: a bad update with an automatic retry, a search for settings, storage and recording in the background.
