@@ -8,7 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Changed
 
-- Published on PyPI: `pip install mlcodec-replay`. Links on the PyPI page point to the files of this version.
+- Prepared for PyPI. Links on the PyPI page point to the files of this version.
   The code of the package is the same as in 1.4.2.
 
 ## [1.4.2] - 2026-12-24
