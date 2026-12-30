@@ -4,12 +4,21 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mlcodec-replay"
-version = "1.4.2"
-description = "Lossless per-step training checkpoints for AdamW, Adam and SGD"
-readme = "README.md"
+version = "1.4.3"
+description = "Roll back a PyTorch training run to any step, bit-exact: lossless per-step checkpoints for AdamW, Adam and SGD"
+dynamic = ["readme"]
 requires-python = ">=3.8"
 dependencies = ["numpy"]
-keywords = ["checkpoint", "training", "lossless-compression", "pytorch", "adamw", "optimizer", "reproducibility", "gradient-compression", "debugging"]
+keywords = ["checkpoint", "training", "lossless-compression", "pytorch", "adamw", "optimizer", "reproducibility", "gradient-compression", "debugging", "rollback", "replay", "bit-exact", "deterministic"]
+classifiers = [
+    "License :: Free for non-commercial use",
+    "Intended Audience :: Science/Research",
+    "Intended Audience :: Developers",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: System :: Archiving :: Compression",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: C",
+]
 authors = [{ name = "Sofia Budman" }]
 license = { text = "PolyForm-Noncommercial-1.0.0; commercial use needs a written licence (see LICENSE.md)" }
 

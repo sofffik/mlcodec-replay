@@ -3,6 +3,7 @@ platform (the library is native code, but it does not use the Python C API, so o
 Copyright (c) 2026 Sofia Budman. PolyForm Noncommercial 1.0.0; any commercial use needs a written licence (LICENSE.md).
 """
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -16,6 +17,19 @@ except ImportError:                       # older setuptools
     from wheel.bdist_wheel import bdist_wheel
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def pypi_readme():
+    """README.md for the PyPI page. PyPI does not resolve relative links, so point them at the files of this version."""
+    with open(os.path.join(HERE, 'mlcodec_replay', '__init__.py'), encoding='utf-8') as f:
+        version = re.search(r"^__version__ = [\'\"]([^\'\"]+)", f.read(), re.M).group(1)
+    with open(os.path.join(HERE, 'README.md'), encoding='utf-8') as f:
+        text = f.read()
+    page = 'https://github.com/sofffik/mlcodec-replay/blob/v%s/' % version
+    raw = 'https://raw.githubusercontent.com/sofffik/mlcodec-replay/v%s/' % version
+    text = re.sub(r'(src=|srcset=)"(?!https?:)', lambda m: m.group(1) + '"' + raw, text)
+    text = re.sub(r'(!\[[^\]]*\]\()(?!https?:|#)', lambda m: m.group(1) + raw, text)
+    return re.sub(r'(\]\(|href=")(?!https?:|mailto:|#)', lambda m: m.group(1) + page, text)
 
 
 class BuildPyWithLib(build_py):
@@ -38,4 +52,4 @@ class PlatformWheel(bdist_wheel):
         return 'py3', 'none', plat
 
 
-setup(distclass=BinaryDistribution, cmdclass={'build_py': BuildPyWithLib, 'bdist_wheel': PlatformWheel})
+setup(long_description=pypi_readme(), long_description_content_type='text/markdown', distclass=BinaryDistribution, cmdclass={'build_py': BuildPyWithLib, 'bdist_wheel': PlatformWheel})

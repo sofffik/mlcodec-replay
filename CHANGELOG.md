@@ -4,6 +4,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 [Semantic Versioning](https://semver.org/). Versions up to 1.3 were developed inside the
 [mlcodec](https://github.com/sofffik/mlcodec) repository.
 
+## [1.4.3] - 2026-12-30
+
+### Changed
+
+- Published on PyPI: `pip install mlcodec-replay`. Links on the PyPI page point to the files of this version.
+  The code of the package is the same as in 1.4.2.
+
 ## [1.4.2] - 2026-12-24
 
 ### Fixed
@@ -76,6 +83,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - `TrainingState`, `verify()`, `resume()`, `optimize()`, HTML reports, local interface and the `mlcodec-replay` command.
 - The step format `MLRSTEP1` is frozen: later versions read it.
 
+[1.4.3]: https://github.com/sofffik/mlcodec-replay/releases/tag/v1.4.3
 [1.4.2]: https://github.com/sofffik/mlcodec-replay/releases/tag/v1.4.2
 [1.4.1]: https://github.com/sofffik/mlcodec-replay/releases/tag/v1.4.1
 [1.4.0]: https://github.com/sofffik/mlcodec-replay/releases/tag/v1.4.0

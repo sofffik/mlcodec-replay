@@ -6,7 +6,7 @@
 ![Python 3.8+](https://img.shields.io/badge/python-3.8%2B-blue)
 ![PyTorch: AdamW, Adam, SGD](https://img.shields.io/badge/PyTorch-AdamW%20%7C%20Adam%20%7C%20SGD-ee4c2c)
 [![tests](https://github.com/sofffik/mlcodec-replay/actions/workflows/tests.yml/badge.svg)](https://github.com/sofffik/mlcodec-replay/actions/workflows/tests.yml)
-[![Changelog](https://img.shields.io/badge/changelog-1.4.2-informational)](CHANGELOG.md)
+[![Changelog](https://img.shields.io/badge/changelog-1.4.3-informational)](CHANGELOG.md)
 
 [Documentation](docs/README.md) · [Getting started](docs/getting-started.md) · [Examples](examples/README.md) · [Use cases](docs/use-cases.md) · [Questions](docs/faq.md) · [API reference](docs/api.md) · [Results](docs/results.md) · [Changelog](CHANGELOG.md)
 
@@ -46,18 +46,12 @@ The [script](docs/images/go_back.py) repeats the run and draws the picture from 
 ## Installation
 
 ```bash
-git clone https://github.com/sofffik/mlcodec-replay
-cd mlcodec-replay
-python -m pip install ".[torch]"
+python -m pip install "mlcodec-replay[torch]"
 ```
 
-The build needs a C compiler: Clang or GCC. On 64-bit Windows a ready package needs none:
+Ready packages for Linux (x86-64 and ARM64), macOS and 64-bit Windows need no C compiler. Elsewhere pip builds from source and needs Clang or GCC.
 
-```bash
-python -m pip install https://github.com/sofffik/mlcodec-replay/releases/download/v1.4.2/mlcodec_replay-1.4.2-py3-none-win_amd64.whl
-```
-
-x86-64 processors need FMA. [Compatibility](docs/compatibility.md) lists what was tested. To read histories without PyTorch, use `python -m pip install .`
+x86-64 processors need FMA. [Compatibility](docs/compatibility.md) lists what was tested. To read histories without PyTorch, use `python -m pip install mlcodec-replay`
 
 ## Quick start
 
@@ -156,7 +150,7 @@ Bug reports are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md) and the [code of
   author  = {Budman, Sofia},
   title   = {MLCodec Replay: a lossless history of every optimizer step},
   year    = {2026},
-  version = {1.4.2},
+  version = {1.4.3},
   url     = {https://github.com/sofffik/mlcodec-replay}
 }
 ```
