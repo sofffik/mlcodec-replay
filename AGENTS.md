@@ -17,16 +17,10 @@ FP32 parameters works); optimizers other than AdamW, Adam without weight decay, 
 ## Install
 
 ```bash
-git clone https://github.com/sofffik/mlcodec-replay
-cd mlcodec-replay
-python -m pip install ".[torch]"      # needs Clang or GCC
+python -m pip install "mlcodec-replay[torch]"
 ```
 
-64-bit Windows, no compiler needed:
-
-```bash
-python -m pip install https://github.com/sofffik/mlcodec-replay/releases/download/v1.4.2/mlcodec_replay-1.4.2-py3-none-win_amd64.whl
-```
+Ready packages for Linux (x86-64 and ARM64), macOS and 64-bit Windows need no C compiler. Elsewhere pip builds from source and needs Clang or GCC.
 
 ## Use
 

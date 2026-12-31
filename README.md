@@ -46,18 +46,12 @@ The [script](docs/images/go_back.py) repeats the run and draws the picture from 
 ## Installation
 
 ```bash
-git clone https://github.com/sofffik/mlcodec-replay
-cd mlcodec-replay
-python -m pip install ".[torch]"
+python -m pip install "mlcodec-replay[torch]"
 ```
 
-The build needs a C compiler: Clang or GCC. On 64-bit Windows a ready package needs none:
+Ready packages for Linux (x86-64 and ARM64), macOS and 64-bit Windows need no C compiler. Elsewhere pip builds from source and needs Clang or GCC.
 
-```bash
-python -m pip install https://github.com/sofffik/mlcodec-replay/releases/download/v1.4.2/mlcodec_replay-1.4.2-py3-none-win_amd64.whl
-```
-
-x86-64 processors need FMA. [Compatibility](docs/compatibility.md) lists what was tested. To read histories without PyTorch, use `python -m pip install .`
+x86-64 processors need FMA. [Compatibility](docs/compatibility.md) lists what was tested. To read histories without PyTorch, use `python -m pip install mlcodec-replay`
 
 ## Quick start
 
